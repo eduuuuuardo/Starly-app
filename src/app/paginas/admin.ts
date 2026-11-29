@@ -10,6 +10,7 @@ import {
   EstadisticasAdmin,
   METODOS_PAGO,
   MetodoPagoId,
+  Novedad,
   PLANES,
   Pago,
   PlanId,
@@ -115,6 +116,9 @@ export class FilaEmpresa {
 
       <div class="px-20" style="margin-top:20px">
         <a class="boton grande" routerLink="/admin/empresas/nueva"><st-icono nombre="agregar" /> Dar de alta una empresa</a>
+        <a class="boton contorno" style="width:100%;height:52px;margin-top:10px" routerLink="/admin/novedades">
+          <st-icono nombre="megafono" /> Publicar una novedad
+        </a>
       </div>
 
       <h2 class="titulo-seccion">Requieren atención</h2>
@@ -150,6 +154,113 @@ export class AdminPanel {
         this.empresas.set(empresas);
       },
       error: (e) => this.error.set(mensajeDeError(e)),
+    });
+  }
+}
+
+// ---------------------------------------------------------------- Novedades (campanita)
+
+/** El administrador publica avisos que llegan a la campanita de clientes, restaurantes o todos. */
+@Component({
+  selector: 'st-admin-novedades',
+  imports: [BotonVolver, Campo, Cargando, EstadoVacio, Icono, FechaHoraPipe],
+  template: `
+    <div class="pantalla">
+      <header class="encabezado admin">
+        <st-boton-volver />
+        <h1 class="headline-medium" style="margin-top:16px">Novedades</h1>
+        <p class="body-medium blanco-suave" style="margin-top:4px">Llegan a la campanita de los usuarios que elijas</p>
+      </header>
+
+      <form class="pila" (submit)="$event.preventDefault(); publicar()">
+        <st-campo [(valor)]="titulo" etiqueta="Título" placeholder="Ej. Nuevo: pestaña Ventas" />
+        <st-campo [(valor)]="mensaje" etiqueta="Mensaje" [multilinea]="true" />
+        <p class="title-small">¿Para quién?</p>
+        <div class="chips">
+          @for (o of opciones; track o.id) {
+            <button type="button" class="chip" [class.activo]="para() === o.id" [attr.aria-pressed]="para() === o.id" (click)="para.set(o.id)">
+              @if (para() === o.id) {
+                <st-icono nombre="check" [tam]="18" />
+              }
+              {{ o.etiqueta }}
+            </button>
+          }
+        </div>
+        @if (error(); as e) {
+          <p class="error-texto">{{ e }}</p>
+        }
+        <button type="submit" class="boton grande" [disabled]="publicando()">
+          @if (publicando()) {
+            <span class="spinner chico"></span>
+          } @else {
+            <st-icono nombre="megafono" /> Publicar
+          }
+        </button>
+      </form>
+
+      <h2 class="titulo-seccion">Publicadas</h2>
+      @if (lista(); as l) {
+        @for (n of l; track n.id) {
+          <div class="lista-item-6">
+            <div class="tarjeta r16 p14">
+              <p class="title-small">{{ n.titulo }}</p>
+              <p class="body-small secundario" style="margin-top:2px">{{ n.mensaje }}</p>
+              <p class="label-small secundario" style="margin-top:6px">{{ etiquetaPara(n.para) }} · {{ n.fecha | fechaHora }}</p>
+            </div>
+          </div>
+        } @empty {
+          <st-estado-vacio icono="megafono" titulo="Aún no hay novedades" mensaje="Lo que publiques aparecerá aquí y en la campanita." />
+        }
+      } @else {
+        <st-cargando />
+      }
+    </div>
+  `,
+})
+export class AdminNovedades {
+  private readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
+  protected readonly titulo = signal('');
+  protected readonly mensaje = signal('');
+  protected readonly para = signal<Novedad['para']>('TODOS');
+  protected readonly error = signal<string | null>(null);
+  protected readonly publicando = signal(false);
+  protected readonly lista = signal<Novedad[] | null>(null);
+  protected readonly opciones: { id: Novedad['para']; etiqueta: string }[] = [
+    { id: 'TODOS', etiqueta: 'Todos' },
+    { id: 'CLIENTE', etiqueta: 'Clientes' },
+    { id: 'EMPRESA', etiqueta: 'Restaurantes' },
+  ];
+
+  constructor() {
+    this.cargar();
+  }
+
+  private cargar() {
+    this.api.novedadesAdmin().subscribe({ next: (l) => this.lista.set(l), error: () => this.lista.set([]) });
+  }
+
+  protected etiquetaPara(p: Novedad['para']) {
+    return p === 'CLIENTE' ? 'Para clientes' : p === 'EMPRESA' ? 'Para restaurantes' : 'Para todos';
+  }
+
+  protected publicar() {
+    if (!this.titulo().trim()) return this.error.set('Escribe un título');
+    if (!this.mensaje().trim()) return this.error.set('Escribe el mensaje');
+    this.publicando.set(true);
+    this.error.set(null);
+    this.api.publicarNovedad(this.titulo().trim(), this.mensaje().trim(), this.para()).subscribe({
+      next: () => {
+        this.toast.mostrar('Novedad publicada');
+        this.titulo.set('');
+        this.mensaje.set('');
+        this.publicando.set(false);
+        this.cargar();
+      },
+      error: (e) => {
+        this.error.set(mensajeDeError(e));
+        this.publicando.set(false);
+      },
     });
   }
 }

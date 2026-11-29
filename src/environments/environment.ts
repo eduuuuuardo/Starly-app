@@ -6,4 +6,6 @@ export const environment = {
   //   'http://192.168.1.50:8000/api'  (IP de tu PC en la red local)
   //   'http://10.0.2.2:8000/api'      (emulador de Android Studio)
   apiUrl: '/api',
+  // Atajos de «Cuentas de prueba» en el login. Ponerlo en false antes de publicar la app.
+  cuentasPrueba: true,
 };

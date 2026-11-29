@@ -46,17 +46,38 @@ export function esCorreoValido(correo: string): boolean {
   return patronCorreo.test(correo.trim());
 }
 
-/** "#8D5B4C" -> mismo color oscurecido un 35% (lerp hacia negro, como gradienteEmpresa en Kotlin). */
-function oscurecer(hex: string, t = 0.35): string {
+function aRgb(hex: string): number[] {
   const limpio = hex.replace('#', '');
   const n = parseInt(limpio.length === 6 ? limpio : '5B3DF5', 16);
-  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * (1 - t)));
-  return `rgb(${c.join(' ')})`;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** Degradado a partir del color de marca de una empresa. */
+/** Color oscurecido un t% (lerp hacia negro, como gradienteEmpresa en Kotlin). */
+function oscurecerRgb(rgb: number[], t: number): number[] {
+  return rgb.map((v) => Math.round(v * (1 - t)));
+}
+
+/** Contraste WCAG del texto blanco sobre el color. */
+function contrasteConBlanco(rgb: number[]): number {
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+}
+
+/**
+ * Degradado a partir del color de marca de una empresa. El color lo elige cada negocio, así que si es
+ * claro se oscurece lo necesario para que el texto encima se lea: 5.8:1 para el blanco deja también
+ * el texto secundario (blanco al 82%, --blanco-suave) por arriba del mínimo de 4.5:1.
+ */
 export function gradienteEmpresa(color: string): string {
-  return `linear-gradient(to bottom right, ${color}, ${oscurecer(color)})`;
+  let inicio = aRgb(color);
+  for (let t = 0.05; contrasteConBlanco(inicio) < 5.8 && t <= 0.6; t += 0.05) {
+    inicio = oscurecerRgb(aRgb(color), t);
+  }
+  const fin = oscurecerRgb(inicio, 0.35);
+  return `linear-gradient(to bottom right, rgb(${inicio.join(' ')}), rgb(${fin.join(' ')}))`;
 }
 
 export function generarPassword(): string {

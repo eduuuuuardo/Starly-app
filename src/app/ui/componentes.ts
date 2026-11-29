@@ -14,9 +14,10 @@ import {
   input,
   model,
   output,
+  signal,
   viewChild,
 } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import QRCode from 'qrcode';
 import { formatearDinero, formatearFecha, formatearFechaHora, formatearPuntos } from '../core/formato';
 import { Movimiento, TipoRecompensa, Vencimiento } from '../core/modelos';
@@ -214,6 +215,9 @@ export class IconoRecompensa {
       <div class="crece">
         <p class="title-small">{{ m().titulo }}</p>
         <p class="body-small secundario">{{ m().descripcion }}</p>
+        @if (m().folio || m().ticket) {
+          <p class="label-small secundario">{{ m().folio ? 'Folio ' + m().folio : 'Ticket ' + m().ticket }}</p>
+        }
         <p class="label-small secundario">{{ m().fecha | fechaHora }}</p>
       </div>
       <span class="title-medium" [style.color]="color()">{{ gana() ? '+' : '' }}{{ m().puntos | puntos }}</span>
@@ -246,7 +250,7 @@ let idCampo = 0;
         } @else {
           <input
             [id]="id"
-            [type]="tipo()"
+            [type]="tipo() === 'password' && verTexto() ? 'text' : tipo()"
             [attr.inputmode]="modo()"
             [attr.autocomplete]="autocompletar()"
             [placeholder]="placeholder()"
@@ -255,6 +259,18 @@ let idCampo = 0;
           />
         }
       </span>
+      @if (tipo() === 'password') {
+        <button
+          type="button"
+          class="boton-icono"
+          style="margin-right:-8px"
+          [attr.aria-label]="verTexto() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+          [attr.aria-pressed]="verTexto()"
+          (click)="$event.preventDefault(); verTexto.set(!verTexto())"
+        >
+          <st-icono [nombre]="verTexto() ? 'ojoCerrado' : 'ojo'" />
+        </button>
+      }
     </label>
   `,
   host: { style: 'display:block;width:100%' },
@@ -273,6 +289,8 @@ export class Campo {
   /** Dinero: dígitos con punto decimal y hasta 2 decimales (ej. 350.50). */
   readonly soloMonto = input(false);
   protected readonly id = `campo-${++idCampo}`;
+  /** Contraseña visible mientras se escribe (botón del ojo). */
+  protected readonly verTexto = signal(false);
 
   protected cambio(e: Event) {
     const el = e.target as HTMLInputElement | HTMLTextAreaElement;
@@ -321,8 +339,14 @@ export class Switch {
 })
 export class BotonVolver {
   private readonly location = inject(Location);
+  private readonly router = inject(Router);
   protected volver() {
-    this.location.back();
+    // Si se llegó directo a esta pantalla (sin historial), "atrás" sacaría de la app: subir un nivel.
+    if ((history.state?.navigationId ?? 1) > 1) {
+      this.location.back();
+    } else {
+      this.router.navigateByUrl(this.router.url.split('?')[0].replace(/\/[^/]+$/, '') || '/');
+    }
   }
 }
 

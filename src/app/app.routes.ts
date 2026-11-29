@@ -1,8 +1,8 @@
 import { Routes } from '@angular/router';
 import { rolGuard, sinSesionGuard } from './core/auth';
-import { AdminAlta, AdminEmpresa, AdminEmpresas, AdminPanel, AdminPerfil, PESTANAS_ADMIN } from './paginas/admin';
+import { AdminAlta, AdminEmpresa, AdminEmpresas, AdminNovedades, AdminPanel, AdminPerfil, PESTANAS_ADMIN } from './paginas/admin';
 import { ClienteCodigo, ClienteHistorial, ClienteInicio, ClienteNegocio, ClientePerfil, PESTANAS_CLIENTE } from './paginas/cliente';
-import { ActivarPagina, ContenedorRol, LoginPagina } from './paginas/comun';
+import { ActivarPagina, ContenedorRol, LoginPagina, NotificacionesPagina } from './paginas/comun';
 import {
   EmpresaClienteDetalle,
   EmpresaClienteNuevo,
@@ -11,6 +11,7 @@ import {
   EmpresaPerfil,
   EmpresaRecompensaForm,
   EmpresaRecompensas,
+  EmpresaVentas,
   PESTANAS_EMPRESA,
 } from './paginas/empresa';
 
@@ -30,6 +31,7 @@ export const routes: Routes = [
       { path: 'historial', component: ClienteHistorial, title: 'Historial · Starly' },
       { path: 'perfil', component: ClientePerfil, title: 'Perfil · Starly' },
       { path: 'negocio/:id', component: ClienteNegocio, title: 'Negocio · Starly' },
+      { path: 'notificaciones', component: NotificacionesPagina, title: 'Notificaciones · Starly' },
     ],
   },
   {
@@ -39,6 +41,7 @@ export const routes: Routes = [
     data: { items: PESTANAS_EMPRESA },
     children: [
       { path: '', component: EmpresaPanel, title: 'Panel · Starly' },
+      { path: 'ventas', component: EmpresaVentas, title: 'Ventas · Starly' },
       { path: 'recompensas', component: EmpresaRecompensas, title: 'Recompensas · Starly' },
       { path: 'recompensas/nueva', component: EmpresaRecompensaForm, title: 'Nueva recompensa · Starly' },
       { path: 'recompensas/:id', component: EmpresaRecompensaForm, title: 'Editar recompensa · Starly' },
@@ -46,6 +49,7 @@ export const routes: Routes = [
       { path: 'clientes/nuevo', component: EmpresaClienteNuevo, title: 'Registrar cliente · Starly' },
       { path: 'clientes/:id', component: EmpresaClienteDetalle, title: 'Cliente · Starly' },
       { path: 'perfil', component: EmpresaPerfil, title: 'Perfil · Starly' },
+      { path: 'notificaciones', component: NotificacionesPagina, title: 'Notificaciones · Starly' },
     ],
   },
   {
@@ -57,6 +61,7 @@ export const routes: Routes = [
       { path: '', component: AdminPanel, title: 'Administración · Starly' },
       { path: 'empresas', component: AdminEmpresas, title: 'Empresas · Starly' },
       { path: 'empresas/nueva', component: AdminAlta, title: 'Alta de empresa · Starly' },
+      { path: 'novedades', component: AdminNovedades, title: 'Novedades · Starly' },
       { path: 'empresas/:id', component: AdminEmpresa, title: 'Empresa · Starly' },
       { path: 'perfil', component: AdminPerfil, title: 'Perfil · Starly' },
     ],

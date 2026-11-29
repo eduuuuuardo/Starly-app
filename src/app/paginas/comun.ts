@@ -1,13 +1,27 @@
 /** Pantallas compartidas: login, activar cuenta, perfil y el contenedor de cada tipo de cuenta. */
-import { Component, computed, inject, input, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { Component, Injectable, computed, inject, input, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
-import { filter, map } from 'rxjs';
+import { filter, map, timer } from 'rxjs';
+import { environment } from '../../environments/environment';
 import { ApiService } from '../core/api.service';
 import { mensajeDeError } from '../core/auth';
-import { RespuestaLogin } from '../core/modelos';
+import { Notificacion, RespuestaLogin } from '../core/modelos';
 import { SesionService } from '../core/sesion.service';
-import { Avatar, BarraNavegacion, BotonVolver, Campo, Icono, ItemNavegacion, Logo, TarjetaInfo } from '../ui/componentes';
+import { ToastService } from '../core/toast.service';
+import {
+  Avatar,
+  BarraNavegacion,
+  BotonVolver,
+  Campo,
+  Cargando,
+  Dialogo,
+  EstadoVacio,
+  Icono,
+  ItemNavegacion,
+  Logo,
+  TarjetaInfo,
+} from '../ui/componentes';
 import { NombreIcono } from '../ui/iconos';
 
 // ---------------------------------------------------------------- Contenedor con barra inferior (ClienteApp/EmpresaApp/AdminApp)
@@ -79,17 +93,19 @@ export class ContenedorRol {
       </form>
 
       <section class="px-20" style="margin-top:24px">
-        <p class="label-large secundario">Cuentas de prueba</p>
-        <div class="fila gap-10" style="margin-top:8px">
-          @for (c of cuentas; track c.titulo) {
-            <button type="button" class="tarjeta col crece" style="align-items:center;padding:14px 0" (click)="rellenar(c.email)">
-              <span style="width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--primary-container);color:var(--primary)">
-                <st-icono [nombre]="c.icono" [tam]="22" />
-              </span>
-              <span class="title-small" style="margin-top:8px">{{ c.titulo }}</span>
-            </button>
-          }
-        </div>
+        @if (cuentasPrueba) {
+          <p class="label-large secundario">Cuentas de prueba</p>
+          <div class="fila gap-10" style="margin-top:8px">
+            @for (c of cuentas; track c.titulo) {
+              <button type="button" class="tarjeta col crece" style="align-items:center;padding:14px 0" (click)="rellenar(c.email)">
+                <span style="width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--primary-container);color:var(--primary)">
+                  <st-icono [nombre]="c.icono" [tam]="22" />
+                </span>
+                <span class="title-small" style="margin-top:8px">{{ c.titulo }}</span>
+              </button>
+            }
+          </div>
+        }
         <div class="fila" style="justify-content:center;margin-top:16px;flex-wrap:wrap">
           <span class="body-medium secundario">¿Un restaurante te registró?</span>
           <a class="boton texto" routerLink="/activar">Activa tu cuenta</a>
@@ -108,6 +124,7 @@ export class LoginPagina {
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
 
+  protected readonly cuentasPrueba = environment.cuentasPrueba;
   protected readonly cuentas: { titulo: string; email: string; icono: NombreIcono }[] = [
     { titulo: 'Cliente', email: 'demo@starly.com', icono: 'persona' },
     { titulo: 'Empresa', email: 'cafe@starly.com', icono: 'carrito' },
@@ -172,14 +189,17 @@ function entrarCon(r: RespuestaLogin, sesion: SesionService, router: Router) {
           }
         </button>
         <st-tarjeta-info>
-          ¿No te han registrado? Pídelo en caja la próxima vez que visites un restaurante Starly. Prueba con
-          maria&#64;starly.com.
+          ¿No te han registrado? Pídelo en caja la próxima vez que visites un restaurante Starly.
+          @if (cuentasPrueba) {
+            Prueba con maria&#64;starly.com.
+          }
         </st-tarjeta-info>
       </form>
     </div>
   `,
 })
 export class ActivarPagina {
+  protected readonly cuentasPrueba = environment.cuentasPrueba;
   private readonly api = inject(ApiService);
   private readonly sesion = inject(SesionService);
   private readonly router = inject(Router);
@@ -209,6 +229,214 @@ export class ActivarPagina {
         this.cargando.set(false);
       },
     });
+  }
+}
+
+// ---------------------------------------------------------------- Campanita y notificaciones
+
+/** Número de avisos nuevos; lo comparten la campanita y la pantalla de notificaciones. */
+@Injectable({ providedIn: 'root' })
+export class AvisosService {
+  private readonly api = inject(ApiService);
+  readonly nuevas = signal(0);
+
+  refrescar() {
+    this.api.notificaciones().subscribe({ next: (r) => this.nuevas.set(r.nuevas), error: () => undefined });
+  }
+}
+
+/** Campanita de la esquina superior derecha, con el número de avisos nuevos. */
+@Component({
+  selector: 'st-campana',
+  imports: [Icono, RouterLink],
+  template: `
+    <a
+      class="boton-icono sobre-gradiente"
+      style="position:relative"
+      [routerLink]="ruta()"
+      [attr.aria-label]="avisos.nuevas() ? 'Notificaciones, ' + avisos.nuevas() + ' nuevas' : 'Notificaciones'"
+    >
+      <st-icono nombre="campana" />
+      @if (avisos.nuevas() > 0) {
+        <span
+          aria-hidden="true"
+          style="position:absolute;top:6px;right:6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--coral);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center"
+        >
+          {{ avisos.nuevas() > 9 ? '9+' : avisos.nuevas() }}
+        </span>
+      }
+    </a>
+  `,
+})
+export class Campana {
+  /** Pantalla de notificaciones del rol (ej. /cliente/notificaciones). */
+  readonly ruta = input.required<string>();
+  protected readonly avisos = inject(AvisosService);
+
+  constructor() {
+    // Al abrir la pantalla y luego cada minuto mientras siga abierta
+    timer(0, 60_000).pipe(takeUntilDestroyed()).subscribe(() => this.avisos.refrescar());
+  }
+}
+
+@Component({
+  selector: 'st-notificaciones',
+  imports: [BotonVolver, Icono, Cargando, EstadoVacio, Dialogo],
+  template: `
+    <div class="pantalla">
+      <header class="encabezado">
+        <div class="fila" style="justify-content:space-between">
+          <st-boton-volver />
+          @if (lista()?.length) {
+            <button type="button" class="boton texto" style="color:#fff" (click)="confirmarTodas.set(true)">
+              <st-icono nombre="borrar" [tam]="20" /> Borrar todas
+            </button>
+          }
+        </div>
+        <h1 class="headline-medium" style="margin-top:16px">Notificaciones</h1>
+        <p class="body-medium blanco-suave" style="margin-top:4px">Lo nuevo en tu cuenta y en Starly</p>
+      </header>
+      <div class="espacio-12"></div>
+      @if (error(); as e) {
+        <st-estado-vacio icono="aviso" titulo="No se pudieron cargar" [mensaje]="e" />
+      } @else if (lista(); as l) {
+        @for (n of l; track n.id) {
+          <div class="lista-item-6">
+            <div class="tarjeta r16 fila" style="align-items:flex-start">
+              <button
+                type="button"
+                class="fila gap-12 crece"
+                style="align-items:flex-start;padding:14px 0 14px 14px;background:none;border:0;color:inherit;text-align:left;font:inherit"
+                [style.cursor]="n.ruta ? 'pointer' : 'default'"
+                [attr.aria-label]="(n.nueva ? 'Nueva: ' : '') + n.titulo"
+                (click)="abrir(n)"
+              >
+                <span
+                  [style.background]="'color-mix(in srgb, ' + color(n) + ' 18%, transparent)'"
+                  [style.color]="color(n)"
+                  style="width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none"
+                >
+                  <st-icono [nombre]="icono(n)" [tam]="22" />
+                </span>
+                <span class="crece col">
+                  <span class="fila gap-8">
+                    <span class="title-small crece">{{ n.titulo }}</span>
+                    @if (n.nueva) {
+                      <span class="pildora mini" style="background:var(--coral);color:#fff">Nueva</span>
+                    }
+                  </span>
+                  <span class="body-small secundario" style="margin-top:2px">{{ n.mensaje }}</span>
+                  <span class="label-small secundario" style="margin-top:4px">
+                    {{ n.esNovedad ? 'Novedad de Starly · ' : '' }}{{ hace(n.fecha) }}
+                  </span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="boton-icono"
+                style="margin:4px 4px 0 0"
+                [attr.aria-label]="'Borrar notificación: ' + n.titulo"
+                [disabled]="borrando() === n.id"
+                (click)="borrar(n)"
+              >
+                <st-icono nombre="borrar" [tam]="20" />
+              </button>
+            </div>
+          </div>
+        } @empty {
+          <st-estado-vacio
+            icono="campana"
+            titulo="Sin notificaciones"
+            mensaje="Aquí te avisaremos de tus puntos, canjes y las novedades de Starly."
+          />
+        }
+      } @else {
+        <st-cargando />
+      }
+    </div>
+
+    <st-dialogo [abierto]="confirmarTodas()" titulo="¿Borrar todas las notificaciones?" (cerrar)="confirmarTodas.set(false)">
+      Se borrarán {{ lista()?.length }} {{ lista()?.length === 1 ? 'notificación' : 'notificaciones' }}. No se puede deshacer.
+      <ng-container acciones>
+        <button type="button" class="boton texto" (click)="confirmarTodas.set(false)">Cancelar</button>
+        <button type="button" class="boton coral r12" (click)="borrarTodas()">Borrar todas</button>
+      </ng-container>
+    </st-dialogo>
+  `,
+})
+export class NotificacionesPagina {
+  private readonly api = inject(ApiService);
+  private readonly router = inject(Router);
+  private readonly avisos = inject(AvisosService);
+  private readonly toast = inject(ToastService);
+  protected readonly lista = signal<Notificacion[] | null>(null);
+  protected readonly error = signal<string | null>(null);
+  protected readonly borrando = signal<number | null>(null);
+  protected readonly confirmarTodas = signal(false);
+
+  protected borrar(n: Notificacion) {
+    this.borrando.set(n.id);
+    this.api.borrarNotificacion(n.id).subscribe({
+      next: () => {
+        this.lista.update((l) => l?.filter((x) => x.id !== n.id) ?? null);
+        this.borrando.set(null);
+        this.toast.mostrar('Notificación borrada');
+      },
+      error: (e) => {
+        this.borrando.set(null);
+        this.toast.mostrar(mensajeDeError(e));
+      },
+    });
+  }
+
+  protected borrarTodas() {
+    this.confirmarTodas.set(false);
+    this.api.borrarNotificaciones().subscribe({
+      next: () => {
+        this.lista.set([]);
+        this.avisos.nuevas.set(0);
+        this.toast.mostrar('Notificaciones borradas');
+      },
+      error: (e) => this.toast.mostrar(mensajeDeError(e)),
+    });
+  }
+
+  constructor() {
+    this.api.notificaciones().subscribe({
+      next: (r) => {
+        // Se muestran marcadas como "Nueva" esta vez; para la próxima ya quedan vistas
+        this.lista.set(r.notificaciones);
+        if (r.nuevas > 0) {
+          this.api.marcarNotificacionesVistas().subscribe({ next: () => this.avisos.nuevas.set(0), error: () => undefined });
+        }
+      },
+      error: (e) => this.error.set(mensajeDeError(e)),
+    });
+  }
+
+  protected abrir(n: Notificacion) {
+    if (n.ruta) this.router.navigateByUrl(n.ruta);
+  }
+
+  protected icono(n: Notificacion): NombreIcono {
+    const iconos: Record<Notificacion['tipo'], NombreIcono> = {
+      PUNTOS: 'estrella', CANJE: 'regalo', RECOMPENSA: 'regalo', CLIENTE: 'persona', PAGO: 'check', CUENTA: 'check', NOVEDAD: 'megafono',
+    };
+    return iconos[n.tipo] ?? 'campana';
+  }
+
+  protected color(n: Notificacion): string {
+    return n.tipo === 'NOVEDAD' ? 'var(--violeta)' : n.tipo === 'PUNTOS' ? 'var(--ambar)' : n.tipo === 'CANJE' ? 'var(--coral)' : 'var(--verde)';
+  }
+
+  /** "hace 5 min", "hace 3 h", "ayer", "12/11/2026" */
+  protected hace(fecha: string): string {
+    const seg = (Date.now() - new Date(fecha).getTime()) / 1000;
+    if (seg < 60) return 'justo ahora';
+    if (seg < 3600) return `hace ${Math.floor(seg / 60)} min`;
+    if (seg < 86400) return `hace ${Math.floor(seg / 3600)} h`;
+    if (seg < 172800) return 'ayer';
+    return new Date(fecha).toLocaleDateString('es-MX');
   }
 }
 

@@ -67,6 +67,10 @@ export interface Movimiento {
   titulo: string;
   descripcion: string;
   puntos: number;
+  /** Comprobante del canje (CJ-000123); null en compras. */
+  folio?: string | null;
+  /** Folio del ticket de la caja del restaurante en compras. */
+  ticket?: string | null;
   fecha: string;
 }
 
@@ -78,6 +82,49 @@ export interface ClienteEmpresa {
   puntos: number;
   activo: boolean;
   vencimiento: Vencimiento | null;
+}
+
+/** Aviso de la campanita (GET /notificaciones). */
+export interface Notificacion {
+  id: number;
+  tipo: 'PUNTOS' | 'CANJE' | 'RECOMPENSA' | 'CLIENTE' | 'PAGO' | 'CUENTA' | 'NOVEDAD';
+  titulo: string;
+  mensaje: string;
+  /** Pantalla de la app que se abre al tocarla. */
+  ruta: string | null;
+  esNovedad: boolean;
+  /** ISO 8601 */
+  fecha: string;
+  nueva: boolean;
+}
+
+export interface RespuestaNotificaciones {
+  nuevas: number;
+  notificaciones: Notificacion[];
+}
+
+/** Novedad publicada por el administrador (GET /admin/novedades). */
+export interface Novedad {
+  id: number;
+  titulo: string;
+  mensaje: string;
+  para: 'TODOS' | 'CLIENTE' | 'EMPRESA';
+  fecha: string;
+}
+
+/** Por dónde recibe el cliente el código de canje en caja. */
+export type ViaCodigo = 'APP' | 'CORREO';
+
+/** GET /cliente/codigos-canje */
+export interface CodigoCanjeCliente {
+  id: number;
+  codigo: string;
+  empresaId: number;
+  negocio: string;
+  recompensa: string;
+  puntos: number;
+  /** ISO 8601 */
+  expiraEn: string;
 }
 
 export interface ResultadoRegistro {
