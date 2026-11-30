@@ -184,6 +184,8 @@ export interface UsuarioEmpresa {
   rol: 'EMPRESA' | 'CAJERO';
   activo: boolean;
   permisos: Permiso[];
+  /** Código de 8 dígitos con el que entra el empleado ("4821 7730"); solo lo ve quien lo puede administrar. */
+  codigo: string | null;
 }
 
 export interface ListaUsuariosEmpresa {

@@ -45,6 +45,10 @@ export class ApiService {
   login(usuario: string, password: string) {
     return this.http.post<RespuestaLogin>(`${this.url}/auth/login`, { usuario, password });
   }
+  /** Empleados: solo su código de 8 dígitos. */
+  loginEmpleado(codigo: string) {
+    return this.http.post<RespuestaLogin>(`${this.url}/auth/empleado`, { codigo });
+  }
   activar(telefono: string, password: string) {
     return this.http.post<RespuestaLogin>(`${this.url}/auth/activar`, { telefono, password });
   }
@@ -171,10 +175,11 @@ export class ApiService {
   usuariosEmpresa() {
     return this.http.get<ListaUsuariosEmpresa>(`${this.url}/empresa/usuarios`);
   }
-  crearCajero(nombre: string, usuario: string, password: string, permisos: Permiso[]) {
-    return this.http.post<UsuarioEmpresa>(`${this.url}/empresa/usuarios`, { nombre, usuario, password, permisos });
+  /** El empleado entra con el código de 8 dígitos que viene en la respuesta (no hay contraseña). */
+  crearCajero(nombre: string, permisos: Permiso[]) {
+    return this.http.post<UsuarioEmpresa>(`${this.url}/empresa/usuarios`, { nombre, permisos });
   }
-  editarCajero(id: number, cambios: { nombre?: string; password?: string; activo?: boolean; permisos?: Permiso[] }) {
+  editarCajero(id: number, cambios: { nombre?: string; regenerarCodigo?: boolean; activo?: boolean; permisos?: Permiso[] }) {
     return this.http.put<UsuarioEmpresa>(`${this.url}/empresa/usuarios/${id}`, cambios);
   }
   /** Filtros vacíos se omiten. */

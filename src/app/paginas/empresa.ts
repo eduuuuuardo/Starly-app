@@ -1905,6 +1905,14 @@ function fechaLocal(d: Date): string {
                 <p class="body-small secundario elipsis">
                   {{ u.rol === 'EMPRESA' ? 'Dueño · todos los permisos' : 'Cajero · ' + u.usuario }}{{ u.activo ? '' : ' · Desactivado' }}
                 </p>
+                @if (u.rol === 'CAJERO' && u.codigo) {
+                  <p class="label-medium" style="margin-top:2px">
+                    Código: <strong style="letter-spacing:1px">{{ verCodigo() === u.id ? u.codigo : '•••• ••••' }}</strong>
+                    <button type="button" class="boton texto" style="min-height:32px;padding:0 6px" (click)="verCodigo.set(verCodigo() === u.id ? null : u.id)">
+                      {{ verCodigo() === u.id ? 'Ocultar' : 'Ver' }}
+                    </button>
+                  </p>
+                }
                 @if (u.rol === 'CAJERO') {
                   <p class="label-small primario elipsis">
                     {{ nombrePerfil(u.permisos) }}
@@ -1916,7 +1924,7 @@ function fechaLocal(d: Date): string {
                   <st-icono nombre="ajustes" />
                 </button>
                 @if (puedeAdministrar(u)) {
-                  <button type="button" class="boton-icono" aria-label="Cambiar contraseña" (click)="abrirContrasena(u)">
+                  <button type="button" class="boton-icono" aria-label="Generar código nuevo" title="Generar código nuevo" (click)="abrirContrasena(u)">
                     <st-icono nombre="candado" />
                   </button>
                   <st-switch [valor]="u.activo" [etiqueta]="u.activo ? 'Desactivar' : 'Activar'" (cambio)="cambiarActivo(u, $event)" />
@@ -1927,7 +1935,8 @@ function fechaLocal(d: Date): string {
         }
         <div class="px-20" style="margin-top:12px">
           <st-tarjeta-info>
-            Cada empleado entra con su usuario y contraseña. Con ⚙ eliges qué puede hacer: solo vender, solo registrar clientes,
+            Cada empleado entra en «Ingresar como empleado» solo con su código de 8 dígitos (Ver). Con 🔒 le generas uno nuevo
+            si lo olvida. Con ⚙ eliges qué puede hacer: solo vender, solo registrar clientes,
             canjear, o cubrir otras áreas si es de confianza. Al cambiar sus permisos se cierra su sesión para que entre con los nuevos.
           </st-tarjeta-info>
         </div>
@@ -1935,13 +1944,12 @@ function fechaLocal(d: Date): string {
         <st-cargando />
       }
     </div>
-    <button type="button" class="fab" (click)="abrirNuevo()"><st-icono nombre="agregar" /> Agregar cajero</button>
+    <button type="button" class="fab" (click)="abrirNuevo()"><st-icono nombre="agregar" /> Agregar empleado</button>
 
-    <st-dialogo [abierto]="nuevoAbierto()" titulo="Nuevo cajero" (cerrar)="nuevoAbierto.set(false)">
+    <st-dialogo [abierto]="nuevoAbierto()" titulo="Nuevo empleado" (cerrar)="nuevoAbierto.set(false)">
       <form class="pila" style="padding:0" (submit)="$event.preventDefault(); crear()">
-        <st-campo [(valor)]="nombre" etiqueta="Nombre" icono="persona" placeholder="Ej. Juan Pérez" (valorChange)="sugerirUsuario()" />
-        <st-campo [(valor)]="usuario" etiqueta="Usuario para entrar" icono="cuenta" autocompletar="off" placeholder="Ej. cafe.juan" (valorChange)="marcarUsuario()" />
-        <st-campo [(valor)]="contrasena" etiqueta="Contraseña" icono="candado" autocompletar="new-password" />
+        <st-campo [(valor)]="nombre" etiqueta="Nombre" icono="persona" placeholder="Ej. Juan Pérez" />
+        <p class="body-small secundario">Al crearlo se le genera un código de 8 dígitos para entrar (sin usuario ni contraseña).</p>
         <p class="title-small" style="margin-top:4px">¿Qué puede hacer?</p>
         <div class="chips" style="margin:8px 0 4px">
           @for (pf of perfiles; track pf.nombre) {
@@ -2007,17 +2015,31 @@ function fechaLocal(d: Date): string {
       </ng-container>
     </st-dialogo>
 
-    <st-dialogo [abierto]="aCambiar() !== null" titulo="Nueva contraseña" (cerrar)="aCambiar.set(null)">
+    <st-dialogo [abierto]="aCambiar() !== null" titulo="¿Generar código nuevo?" (cerrar)="aCambiar.set(null)">
       @if (aCambiar(); as u) {
-        <p class="body-medium">Para {{ u.nombre }} ({{ u.usuario }}). Se cerrará su sesión en todos sus dispositivos.</p>
-        <div style="margin-top:12px"><st-campo [(valor)]="contrasena" etiqueta="Contraseña nueva" icono="candado" autocompletar="new-password" /></div>
+        <p class="body-medium">
+          El código actual de {{ u.nombre }} dejará de servir y se cerrará su sesión en todos sus dispositivos. Úsalo si lo
+          olvidó o si alguien más lo conoce.
+        </p>
         @if (errorForm(); as e) {
           <p class="error-texto">{{ e }}</p>
         }
       }
       <ng-container acciones>
         <button type="button" class="boton texto" (click)="aCambiar.set(null)">Cancelar</button>
-        <button type="button" class="boton r12" [disabled]="guardando()" (click)="guardarContrasena()">Guardar</button>
+        <button type="button" class="boton r12" [disabled]="guardando()" (click)="guardarContrasena()">Generar</button>
+      </ng-container>
+    </st-dialogo>
+
+    <!-- El código recién creado: se lo das al empleado (también se puede ver después en la lista) -->
+    <st-dialogo [abierto]="codigoNuevo() !== null" titulo="Código de empleado" [centrado]="true" (cerrar)="codigoNuevo.set(null)">
+      @if (codigoNuevo(); as c) {
+        <p class="body-medium centrado">{{ c.nombre }} entra en «Ingresar como empleado» con este código:</p>
+        <p class="display-small centrado" style="letter-spacing:6px;margin:16px 0">{{ c.codigo }}</p>
+        <p class="body-small secundario centrado">Puedes volver a verlo en Usuarios cuando quieras.</p>
+      }
+      <ng-container acciones>
+        <button type="button" class="boton r12" (click)="codigoNuevo.set(null)">Listo</button>
       </ng-container>
     </st-dialogo>
   `,
@@ -2030,6 +2052,10 @@ export class EmpresaUsuarios {
   protected readonly error = signal<string | null>(null);
   protected readonly nuevoAbierto = signal(false);
   protected readonly aCambiar = signal<UsuarioEmpresa | null>(null);
+  /** Código recién creado o regenerado, para dárselo al empleado. */
+  protected readonly codigoNuevo = signal<{ nombre: string; codigo: string } | null>(null);
+  /** Empleado cuyo código se está mostrando en la lista. */
+  protected readonly verCodigo = signal<number | null>(null);
   protected readonly nombre = signal('');
   protected readonly usuario = signal('');
   protected readonly contrasena = signal('');
@@ -2086,16 +2112,14 @@ export class EmpresaUsuarios {
   }
 
   protected crear() {
-    if (this.nombre().trim().length < 3) return this.errorForm.set('Escribe el nombre del cajero');
-    if (this.usuario().trim().length < 3) return this.errorForm.set('Escribe el usuario con el que va a entrar');
-    if (this.contrasena().length < 4) return this.errorForm.set('La contraseña debe tener al menos 4 caracteres');
+    if (this.nombre().trim().length < 3) return this.errorForm.set('Escribe el nombre del empleado');
     this.guardando.set(true);
     this.errorForm.set(null);
-    this.api.crearCajero(this.nombre().trim(), this.usuario().trim(), this.contrasena(), this.elegidos()).subscribe({
+    this.api.crearCajero(this.nombre().trim(), this.elegidos()).subscribe({
       next: (u) => {
         this.guardando.set(false);
         this.nuevoAbierto.set(false);
-        this.toast.mostrar(`${u.nombre} ya puede entrar con el usuario «${u.usuario}»`);
+        if (u.codigo) this.codigoNuevo.set({ nombre: u.nombre, codigo: u.codigo });
         this.cargar();
       },
       error: (e) => {
@@ -2111,16 +2135,18 @@ export class EmpresaUsuarios {
     this.aCambiar.set(u);
   }
 
+  /** Genera un código nuevo para el empleado (el anterior deja de servir). */
   protected guardarContrasena() {
     const u = this.aCambiar();
     if (!u) return;
-    if (this.contrasena().length < 4) return this.errorForm.set('La contraseña debe tener al menos 4 caracteres');
     this.guardando.set(true);
-    this.api.editarCajero(u.id, { password: this.contrasena() }).subscribe({
-      next: () => {
+    this.errorForm.set(null);
+    this.api.editarCajero(u.id, { regenerarCodigo: true }).subscribe({
+      next: (res) => {
         this.guardando.set(false);
         this.aCambiar.set(null);
-        this.toast.mostrar(`Contraseña de ${u.nombre} actualizada`);
+        if (res.codigo) this.codigoNuevo.set({ nombre: res.nombre, codigo: res.codigo });
+        this.cargar();
       },
       error: (e) => {
         this.guardando.set(false);

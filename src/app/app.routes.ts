@@ -2,7 +2,7 @@ import { Routes } from '@angular/router';
 import { permisoGuard, rolGuard, sinSesionGuard } from './core/auth';
 import { AdminAlta, AdminEmpresa, AdminEmpresas, AdminNovedades, AdminPanel, AdminPerfil, PESTANAS_ADMIN } from './paginas/admin';
 import { ClienteCodigo, ClienteHistorial, ClienteInicio, ClienteNegocio, ClientePerfil, PESTANAS_CLIENTE } from './paginas/cliente';
-import { ActivarPagina, ContenedorRol, LoginPagina, NotificacionesPagina } from './paginas/comun';
+import { ActivarPagina, ContenedorRol, EmpleadoPagina, LoginPagina, NotificacionesPagina } from './paginas/comun';
 import {
   EmpresaBitacora,
   EmpresaClienteDetalle,
@@ -25,6 +25,7 @@ export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'login' },
   { path: 'login', component: LoginPagina, canActivate: [sinSesionGuard], title: 'Starly' },
   { path: 'activar', component: ActivarPagina, canActivate: [sinSesionGuard], title: 'Activa tu cuenta · Starly' },
+  { path: 'empleado', component: EmpleadoPagina, canActivate: [sinSesionGuard], title: 'Ingresar como empleado · Starly' },
   {
     path: 'cliente',
     component: ContenedorRol,

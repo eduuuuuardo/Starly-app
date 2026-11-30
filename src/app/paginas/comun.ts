@@ -81,9 +81,9 @@ export class ContenedorRol {
 
       <form class="tarjeta r28 e8 p24" style="width:auto;margin:-56px 20px 0;position:relative" (submit)="$event.preventDefault(); entrar()">
         <h2 class="title-large">Iniciar sesión</h2>
-        <p class="body-small secundario">Entra como cliente o como empresa</p>
+        <p class="body-small secundario">Clientes con su teléfono; negocios con su correo</p>
         <div class="espacio-20"></div>
-        <st-campo [(valor)]="email" etiqueta="Usuario, teléfono o correo" icono="persona" autocompletar="username" />
+        <st-campo [(valor)]="email" etiqueta="Teléfono o correo" icono="persona" autocompletar="username" />
         <div class="espacio-12"></div>
         <st-campo [(valor)]="password" etiqueta="Contraseña" icono="candado" tipo="password" autocompletar="current-password" />
         @if (error(); as e) {
@@ -100,19 +100,9 @@ export class ContenedorRol {
       </form>
 
       <section class="px-20" style="margin-top:24px">
-        @if (cuentasPrueba) {
-          <p class="label-large secundario">Cuentas de prueba</p>
-          <div class="fila gap-10" style="margin-top:8px">
-            @for (c of cuentas; track c.titulo) {
-              <button type="button" class="tarjeta col crece" style="align-items:center;padding:14px 0" (click)="rellenar(c.email)">
-                <span style="width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--primary-container);color:var(--primary)">
-                  <st-icono [nombre]="c.icono" [tam]="22" />
-                </span>
-                <span class="title-small" style="margin-top:8px">{{ c.titulo }}</span>
-              </button>
-            }
-          </div>
-        }
+        <a class="boton contorno" style="width:100%;height:52px" routerLink="/empleado">
+          <st-icono nombre="recibo" /> Ingresar como empleado
+        </a>
         <div class="fila" style="justify-content:center;margin-top:16px;flex-wrap:wrap">
           <span class="body-medium secundario">¿Un restaurante te registró?</span>
           <a class="boton texto" routerLink="/activar">Activa tu cuenta</a>
@@ -131,23 +121,9 @@ export class LoginPagina {
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
 
-  protected readonly cuentasPrueba = environment.cuentasPrueba;
-  protected readonly cuentas: { titulo: string; email: string; icono: NombreIcono }[] = [
-    { titulo: 'Cliente', email: 'demo@starly.com', icono: 'persona' },
-    { titulo: 'Empresa', email: 'cafe@starly.com', icono: 'carrito' },
-    { titulo: 'Cajero', email: 'cafe.maria', icono: 'recibo' },
-    { titulo: 'Admin', email: 'admin@starly.com', icono: 'ajustes' },
-  ];
-
-  protected rellenar(email: string) {
-    this.email.set(email);
-    this.password.set('1234');
-    this.error.set(null);
-  }
-
   protected entrar() {
     if (!this.email().trim() || !this.password()) {
-      this.error.set('Escribe tu usuario, teléfono o correo y tu contraseña');
+      this.error.set('Escribe tu teléfono o correo y tu contraseña');
       return;
     }
     this.cargando.set(true);
@@ -165,6 +141,68 @@ export class LoginPagina {
 function entrarCon(r: RespuestaLogin, sesion: SesionService, router: Router) {
   sesion.iniciar(r.token, r.usuario);
   router.navigateByUrl(sesion.inicio(), { replaceUrl: true });
+}
+
+// ---------------------------------------------------------------- Ingresar como empleado
+
+/** Los empleados de un negocio entran solo con su código de 8 dígitos (se lo da el encargado). */
+@Component({
+  selector: 'st-empleado',
+  imports: [Campo, BotonVolver, TarjetaInfo, Icono],
+  template: `
+    <div class="pantalla">
+      <header class="encabezado">
+        <st-boton-volver />
+        <h1 class="headline-medium" style="margin-top:16px">Ingresar como empleado</h1>
+        <p class="body-medium blanco-suave" style="margin-top:4px">Escribe el código de 8 dígitos que te dio el encargado del negocio</p>
+      </header>
+
+      <form class="pila" (submit)="$event.preventDefault(); entrar()">
+        <st-campo
+          [(valor)]="codigo"
+          etiqueta="Código de empleado"
+          icono="candado"
+          modo="numeric"
+          [soloNumeros]="true"
+          [digitos]="8"
+          autocompletar="one-time-code"
+          placeholder="00000000"
+        />
+        @if (error(); as e) {
+          <p class="error-texto">{{ e }}</p>
+        }
+        <button type="submit" class="boton grande" [disabled]="codigo().length !== 8 || cargando()">
+          @if (cargando()) {
+            <span class="spinner chico"></span>
+          } @else {
+            <st-icono nombre="check" /> Entrar
+          }
+        </button>
+        <st-tarjeta-info>¿No tienes código o se te olvidó? Pídelo al encargado: lo ve en Usuarios y puede generarte uno nuevo.</st-tarjeta-info>
+      </form>
+    </div>
+  `,
+})
+export class EmpleadoPagina {
+  private readonly api = inject(ApiService);
+  private readonly sesion = inject(SesionService);
+  private readonly router = inject(Router);
+  protected readonly codigo = signal('');
+  protected readonly cargando = signal(false);
+  protected readonly error = signal<string | null>(null);
+
+  protected entrar() {
+    if (this.codigo().length !== 8) return;
+    this.cargando.set(true);
+    this.error.set(null);
+    this.api.loginEmpleado(this.codigo()).subscribe({
+      next: (r) => entrarCon(r, this.sesion, this.router),
+      error: (e) => {
+        this.error.set(mensajeDeError(e));
+        this.cargando.set(false);
+      },
+    });
+  }
 }
 
 // ---------------------------------------------------------------- Activar cuenta (ActivarCuentaScreen.kt)

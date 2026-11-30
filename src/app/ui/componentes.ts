@@ -305,6 +305,8 @@ export class Campo {
   readonly multilinea = input(false);
   /** Solo dígitos, máximo 6 (como el filtro de puntos en Kotlin). */
   readonly soloNumeros = input(false);
+  /** Máximo de dígitos con soloNumeros (6 por defecto; 8 para el código de empleado). */
+  readonly digitos = input(6);
   /** Dinero: dígitos con punto decimal y hasta 2 decimales (ej. 350.50). */
   readonly soloMonto = input(false);
   /** Teléfono: dígitos, espacios, guiones, paréntesis y +, máximo 20 caracteres. */
@@ -317,7 +319,7 @@ export class Campo {
     const el = e.target as HTMLInputElement | HTMLTextAreaElement;
     let v = el.value;
     if (this.soloNumeros()) {
-      v = v.replace(/\D/g, '').slice(0, 6);
+      v = v.replace(/\D/g, '').slice(0, this.digitos());
       if (v !== el.value) el.value = v;
     } else if (this.soloMonto()) {
       const [entero, ...resto] = v.replace(',', '.').replace(/[^\d.]/g, '').split('.');
