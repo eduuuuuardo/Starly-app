@@ -102,6 +102,7 @@ const TEXTO_PERMISOS: Record<Permiso, { texto: string; ruta: string | null }> = 
   RECOMPENSAS: { texto: 'Administrar recompensas', ruta: '/empresa/recompensas' },
   REGLA_PUNTOS: { texto: 'Cambiar la regla de puntos', ruta: '/empresa/puntos' },
   ESTADISTICAS: { texto: 'Ver el panel y estadísticas', ruta: '/empresa' },
+  EXPORTAR_CLIENTES: { texto: 'Exportar la lista de clientes (desde Clientes)', ruta: '/empresa/clientes' },
   BITACORA: { texto: 'Ver la bitácora', ruta: '/empresa/bitacora' },
   USUARIOS: { texto: 'Administrar cajeros', ruta: '/empresa/usuarios' },
 };
@@ -880,7 +881,7 @@ export class EmpresaClientes {
   private readonly api = inject(ApiService);
   private readonly toast = inject(ToastService);
   protected readonly plan = inject(EmpresaActual).plan;
-  protected readonly esDueno = inject(SesionService).puede('ESTADISTICAS');
+  protected readonly esDueno = inject(SesionService).puede('EXPORTAR_CLIENTES');
   protected readonly exportando = signal(false);
   protected readonly clientes = signal<ClienteEmpresa[] | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -1134,7 +1135,7 @@ export class EmpresaClienteNuevo {
               [m]="m"
               [imprimible]="true"
               (imprimir)="imprimirTicket(m)"
-              [puedeAnular]="esDueno"
+              [puedeAnular]="esDueno && (soyDueno || m.registradoPorId !== sesionUsuario?.id)"
               (anular)="abrirAnular(m)"
             />
           } @empty {
@@ -1265,6 +1266,7 @@ export class EmpresaClienteDetalle {
   private readonly tickets = inject(TicketService);
   protected readonly sesionUsuario = inject(SesionService).usuario();
   protected readonly esDueno = inject(SesionService).puede('ANULAR');
+  protected readonly soyDueno = this.sesionUsuario?.rol === 'EMPRESA';
   protected readonly aAnular = signal<Movimiento | null>(null);
   protected readonly motivoAnular = signal('');
   protected readonly errorAnular = signal<string | null>(null);
@@ -1890,14 +1892,16 @@ function fechaLocal(d: Date): string {
                   </p>
                 }
               </div>
-              @if (u.rol === 'CAJERO' && u.id !== miId) {
+              @if (u.rol === 'CAJERO' && u.id !== miId && (puedeAdministrar(u) || puedoDarAlgo())) {
                 <button type="button" class="boton-icono" aria-label="Permisos" title="Permisos" (click)="abrirPermisos(u)">
                   <st-icono nombre="ajustes" />
                 </button>
-                <button type="button" class="boton-icono" aria-label="Cambiar contraseña" (click)="abrirContrasena(u)">
-                  <st-icono nombre="candado" />
-                </button>
-                <st-switch [valor]="u.activo" [etiqueta]="u.activo ? 'Desactivar' : 'Activar'" (cambio)="cambiarActivo(u, $event)" />
+                @if (puedeAdministrar(u)) {
+                  <button type="button" class="boton-icono" aria-label="Cambiar contraseña" (click)="abrirContrasena(u)">
+                    <st-icono nombre="candado" />
+                  </button>
+                  <st-switch [valor]="u.activo" [etiqueta]="u.activo ? 'Desactivar' : 'Activar'" (cambio)="cambiarActivo(u, $event)" />
+                }
               }
             </div>
           </div>
@@ -1940,13 +1944,16 @@ function fechaLocal(d: Date): string {
               <st-switch
                 [valor]="elegidos().includes(p.id)"
                 [etiqueta]="p.descripcion"
-                (cambio)="yoPuedo(p.id) ? alternarPermiso(p.id, $event) : null"
+                [deshabilitado]="!yoPuedo(p.id)"
+                (cambio)="alternarPermiso(p.id, $event)"
               />
             </div>
           }
         </div>
         @if (!esDueno) {
-          <p class="body-small secundario" style="margin-top:8px">Solo puedes dar o quitar los permisos que tú tienes.</p>
+          <p class="body-small secundario" style="margin-top:8px">
+            Solo puedes dar o quitar los permisos que tú tienes (los demás aparecen bloqueados).
+          </p>
         }
         @if (errorForm(); as e) {
           <p class="error-texto" style="margin-top:8px">{{ e }}</p>
@@ -2070,6 +2077,16 @@ export class EmpresaUsuarios {
 
   protected yoPuedo(p: Permiso) {
     return this.sesion.puede(p);
+  }
+
+  /** Igual que User::puedeAdministrar: el dueño a todos; un cajero solo a quien no tenga permisos que él no tiene. */
+  protected puedeAdministrar(u: UsuarioEmpresa) {
+    return this.esDueno || (u.id !== this.miId && u.permisos.every((p) => this.sesion.puede(p)));
+  }
+
+  /** Puede abrir los permisos de alguien si tiene al menos un permiso para dar. */
+  protected puedoDarAlgo() {
+    return this.esDueno || (this.datos()?.permisosDisponibles ?? []).some((p) => this.sesion.puede(p.id));
   }
 
   protected abrirPermisos(u: UsuarioEmpresa) {

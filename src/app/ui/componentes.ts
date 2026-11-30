@@ -342,6 +342,8 @@ export class Campo {
     [class.encendido]="valor()"
     [attr.aria-checked]="valor()"
     [attr.aria-label]="etiqueta()"
+    [disabled]="deshabilitado()"
+    [style.opacity]="deshabilitado() ? 0.4 : 1"
     (click)="$event.stopPropagation(); valor.set(!valor()); cambio.emit(valor())"
   ></button>`,
   host: { style: 'display:inline-flex' },
@@ -349,6 +351,8 @@ export class Campo {
 export class Switch {
   readonly valor = model(false);
   readonly etiqueta = input('');
+  /** No se puede tocar (por ejemplo, un permiso que el usuario no puede dar). */
+  readonly deshabilitado = input(false);
   readonly cambio = output<boolean>();
 }
 

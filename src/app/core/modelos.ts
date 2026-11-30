@@ -26,7 +26,15 @@ export interface Usuario {
 }
 
 /** Permisos que el dueño le puede dar a un cajero además de atender la caja (User::PERMISOS en Laravel). */
-export type Permiso = 'CORTE_TODOS' | 'ANULAR' | 'RECOMPENSAS' | 'REGLA_PUNTOS' | 'ESTADISTICAS' | 'BITACORA' | 'USUARIOS';
+export type Permiso =
+  | 'CORTE_TODOS'
+  | 'ANULAR'
+  | 'RECOMPENSAS'
+  | 'REGLA_PUNTOS'
+  | 'ESTADISTICAS'
+  | 'EXPORTAR_CLIENTES'
+  | 'BITACORA'
+  | 'USUARIOS';
 
 export interface RespuestaLogin {
   token: string;
@@ -92,6 +100,7 @@ export interface Movimiento {
   monto?: number | null;
   /** Usuario de la caja que lo registró (dueño o cajero). */
   registradoPor?: string | null;
+  registradoPorId?: number | null;
   /** El dueño lo anuló (se creó un movimiento contrario AN-000123). */
   anulado?: boolean;
   motivoAnulacion?: string | null;
