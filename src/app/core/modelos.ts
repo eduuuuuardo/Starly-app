@@ -12,7 +12,9 @@ export type MetodoPagoId = 'EFECTIVO' | 'TRANSFERENCIA' | 'TARJETA';
 export interface Usuario {
   id: number;
   nombre: string;
-  email: string;
+  /** null en clientes registrados en caja (solo nombre y teléfono). */
+  email: string | null;
+  telefono: string | null;
   rol: Rol;
   empresaId: number | null;
   codigo: string | null;
@@ -29,6 +31,15 @@ export interface Empresa {
   categoria: string;
   color: string;
   plan: string;
+  /** Regla de puntos del negocio: "por cada $monto, el cliente gana puntos". */
+  reglaPuntos: ReglaPuntos;
+}
+
+export interface ReglaPuntos {
+  monto: number;
+  puntos: number;
+  /** Cuánto vale cada punto en pesos cuando el cliente lo usa como descuento. */
+  valorPunto: number;
 }
 
 export interface Recompensa {
@@ -67,9 +78,11 @@ export interface Movimiento {
   titulo: string;
   descripcion: string;
   puntos: number;
-  /** Comprobante del canje (CJ-000123); null en compras. */
+  /** Folio que genera el sistema: compra (VT-000123) o canje (CJ-000123). Es el número del ticket impreso. */
   folio?: string | null;
-  /** Folio del ticket de la caja del restaurante en compras. */
+  /** Total pagado (solo compras). */
+  monto?: number | null;
+  /** Folio de caja que se capturaba antes a mano (registros antiguos). */
   ticket?: string | null;
   fecha: string;
 }
@@ -77,7 +90,10 @@ export interface Movimiento {
 export interface ClienteEmpresa {
   id: number;
   nombre: string;
-  email: string;
+  /** null en clientes registrados en caja: solo se piden nombre y teléfono. */
+  email: string | null;
+  /** Solo dígitos; identifica al cliente en Starly. Puede faltar en registros antiguos. */
+  telefono: string | null;
   codigo: string;
   puntos: number;
   activo: boolean;
@@ -121,16 +137,40 @@ export interface CodigoCanjeCliente {
   codigo: string;
   empresaId: number;
   negocio: string;
-  recompensa: string;
+  tipo: 'RECOMPENSA' | 'DESCUENTO';
+  /** "Café americano gratis" o "Descuento de $50.00" */
+  concepto: string;
   puntos: number;
+  /** Descuento en pesos (solo tipo DESCUENTO). */
+  monto: number | null;
+  recompensaId: number | null;
   /** ISO 8601 */
   expiraEn: string;
+}
+
+/** GET /empresa/corte: lo que pasó con los puntos en un día, para cuadrar la caja. */
+export interface CorteDia {
+  fecha: string;
+  ventas: { cantidad: number; monto: number; puntos: number };
+  /** Descuentos con puntos: dinero que se restó del cobro en caja. */
+  descuentos: { cantidad: number; monto: number; puntos: number };
+  recompensas: { cantidad: number; puntos: number };
+  movimientos: (Movimiento & { tipo: 'VENTA' | 'DESCUENTO' | 'RECOMPENSA' | 'PUNTOS' })[];
+}
+
+/** Lo que autoriza un código, como lo ve la caja al verificarlo. */
+export interface ResumenCanje {
+  tipo: 'RECOMPENSA' | 'DESCUENTO';
+  concepto: string;
+  puntos: number;
+  monto: number | null;
+  recompensaId: number | null;
 }
 
 export interface ResultadoRegistro {
   clienteId: number;
   nombre: string;
-  /** false = el correo ya tenía cuenta Starly (por este u otro negocio); nunca se duplica. */
+  /** false = el teléfono ya tenía cuenta Starly (por este u otro negocio); nunca se duplica. */
   esNuevo: boolean;
   /** true = ya era cliente de este negocio; se devuelve su registro para asignarle puntos. */
   yaRegistrado: boolean;
@@ -200,15 +240,32 @@ export interface ErrorApi {
 
 export const MESES_VIGENCIA_PUNTOS = 3;
 
-/**
- * Los puntos los calcula el backend a partir del monto de la compra (config starly.pesos_por_punto):
- * 1 punto por cada PESOS_POR_PUNTO pesos, sin fracciones. Aquí solo se usa para la vista previa.
- */
-export const PESOS_POR_PUNTO = 10;
+/** Regla con la que arranca todo negocio: 1 punto por cada $10. Cada negocio puede cambiarla. */
+export const REGLA_PREDETERMINADA: ReglaPuntos = { monto: 10, puntos: 1, valorPunto: 1 };
 export const MONTO_MAXIMO_COMPRA = 50000;
 
-export function puntosPorCompra(monto: number): number {
-  return monto > 0 ? Math.floor(Math.round(monto * 100) / 100 / PESOS_POR_PUNTO) : 0;
+/**
+ * Puntos de una compra con la regla del negocio: proporcional y sin fracciones (misma cuenta que
+ * Empresa::puntosPorCompra en Laravel, que es quien los da de verdad). Aquí solo es la vista previa.
+ */
+export function puntosPorCompra(monto: number, regla: ReglaPuntos = REGLA_PREDETERMINADA): number {
+  const centavos = Math.round(monto * 100);
+  return centavos > 0 ? Math.floor((centavos * regla.puntos) / (regla.monto * 100)) : 0;
+}
+
+/**
+ * Descuento de hasta $pesos con puntos: [puntos, descuento real]. Hacia abajo, para que el descuento sea
+ * siempre puntos × valor exacto (misma cuenta que Empresa::descuentoConPuntos en Laravel).
+ */
+export function descuentoConPuntos(pesos: number, regla: ReglaPuntos = REGLA_PREDETERMINADA): [number, number] {
+  const centavosPunto = Math.round(regla.valorPunto * 100);
+  const puntos = Math.floor(Math.round(pesos * 100) / centavosPunto);
+  return [puntos, (puntos * centavosPunto) / 100];
+}
+
+/** Lo que tiene que gastar el cliente para juntar esos puntos. */
+export function gastoParaPuntos(puntos: number, regla: ReglaPuntos = REGLA_PREDETERMINADA): number {
+  return Math.ceil((puntos * regla.monto * 100) / regla.puntos) / 100;
 }
 
 export const TIPOS_RECOMPENSA: { id: TipoRecompensa; etiqueta: string }[] = [

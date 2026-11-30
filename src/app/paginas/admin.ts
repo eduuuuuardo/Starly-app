@@ -733,7 +733,7 @@ export class AdminEmpresa {
 export class AdminPerfil {
   protected readonly u = inject(SesionService).usuario()!;
   protected readonly datos: [string, string][] = [
-    ['Correo', this.u.email],
+    ['Correo', this.u.email ?? '—'],
     ['Tipo de cuenta', 'Administrador Starly'],
   ];
 }

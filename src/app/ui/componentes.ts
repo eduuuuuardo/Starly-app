@@ -202,7 +202,7 @@ export class IconoRecompensa {
 
 @Component({
   selector: 'st-fila-movimiento',
-  imports: [PuntosPipe, FechaHoraPipe],
+  imports: [PuntosPipe, FechaHoraPipe, Icono],
   template: `
     <div class="tarjeta p14 fila gap-12">
       <div
@@ -221,12 +221,20 @@ export class IconoRecompensa {
         <p class="label-small secundario">{{ m().fecha | fechaHora }}</p>
       </div>
       <span class="title-medium" [style.color]="color()">{{ gana() ? '+' : '' }}{{ m().puntos | puntos }}</span>
+      @if (imprimible() && m().folio) {
+        <button type="button" class="boton-icono" aria-label="Imprimir ticket" title="Imprimir ticket" (click)="imprimir.emit()">
+          <st-icono nombre="imprimir" [tam]="20" />
+        </button>
+      }
     </div>
   `,
   host: { class: 'lista-item', style: 'display:block' },
 })
 export class FilaMovimiento {
   readonly m = input.required<Movimiento>();
+  /** Muestra el botón de imprimir ticket (solo en la caja del negocio). */
+  readonly imprimible = input(false);
+  readonly imprimir = output<void>();
   protected readonly gana = computed(() => this.m().puntos > 0);
   protected readonly color = computed(() => (this.gana() ? 'var(--verde)' : 'var(--coral)'));
 }
@@ -280,7 +288,7 @@ export class Campo {
   readonly etiqueta = input.required<string>();
   readonly icono = input<NombreIcono | null>(null);
   readonly tipo = input<'text' | 'email' | 'password'>('text');
-  readonly modo = input<'text' | 'email' | 'numeric' | 'decimal' | null>(null);
+  readonly modo = input<'text' | 'email' | 'numeric' | 'decimal' | 'tel' | null>(null);
   readonly autocompletar = input<string | null>(null);
   readonly placeholder = input('');
   readonly multilinea = input(false);
@@ -288,6 +296,8 @@ export class Campo {
   readonly soloNumeros = input(false);
   /** Dinero: dígitos con punto decimal y hasta 2 decimales (ej. 350.50). */
   readonly soloMonto = input(false);
+  /** Teléfono: dígitos, espacios, guiones, paréntesis y +, máximo 20 caracteres. */
+  readonly soloTelefono = input(false);
   protected readonly id = `campo-${++idCampo}`;
   /** Contraseña visible mientras se escribe (botón del ojo). */
   protected readonly verTexto = signal(false);
@@ -301,6 +311,9 @@ export class Campo {
     } else if (this.soloMonto()) {
       const [entero, ...resto] = v.replace(',', '.').replace(/[^\d.]/g, '').split('.');
       v = entero.slice(0, 6) + (resto.length ? '.' + resto.join('').slice(0, 2) : '');
+      if (v !== el.value) el.value = v;
+    } else if (this.soloTelefono()) {
+      v = v.replace(/[^\d\s()+-]/g, '').slice(0, 20);
       if (v !== el.value) el.value = v;
     }
     this.valor.set(v);

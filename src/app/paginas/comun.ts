@@ -76,7 +76,7 @@ export class ContenedorRol {
         <h2 class="title-large">Iniciar sesión</h2>
         <p class="body-small secundario">Entra como cliente o como empresa</p>
         <div class="espacio-20"></div>
-        <st-campo [(valor)]="email" etiqueta="Correo electrónico" icono="correo" tipo="email" modo="email" autocompletar="username" />
+        <st-campo [(valor)]="email" etiqueta="Teléfono o correo" icono="persona" autocompletar="username" />
         <div class="espacio-12"></div>
         <st-campo [(valor)]="password" etiqueta="Contraseña" icono="candado" tipo="password" autocompletar="current-password" />
         @if (error(); as e) {
@@ -139,7 +139,7 @@ export class LoginPagina {
 
   protected entrar() {
     if (!this.email().trim() || !this.password()) {
-      this.error.set('Escribe tu correo y contraseña');
+      this.error.set('Escribe tu teléfono o correo y tu contraseña');
       return;
     }
     this.cargando.set(true);
@@ -170,12 +170,20 @@ function entrarCon(r: RespuestaLogin, sesion: SesionService, router: Router) {
         <st-boton-volver />
         <h1 class="headline-medium" style="margin-top:16px">Activa tu cuenta</h1>
         <p class="body-medium blanco-suave" style="margin-top:4px">
-          Usa el correo con el que te registraron en el restaurante y crea tu contraseña
+          Usa el teléfono con el que te registraron en el restaurante y crea tu contraseña
         </p>
       </header>
 
       <form class="pila" (submit)="$event.preventDefault(); activar()">
-        <st-campo [(valor)]="email" etiqueta="Correo electrónico" icono="correo" tipo="email" modo="email" autocompletar="username" />
+        <st-campo
+          [(valor)]="telefono"
+          etiqueta="Tu teléfono"
+          icono="telefono"
+          modo="tel"
+          autocompletar="tel"
+          [soloTelefono]="true"
+          placeholder="Ej. 55 1234 5678"
+        />
         <st-campo [(valor)]="password" etiqueta="Crea una contraseña" icono="candado" tipo="password" autocompletar="new-password" />
         <st-campo [(valor)]="confirmar" etiqueta="Confirma la contraseña" icono="candado" tipo="password" autocompletar="new-password" />
         @if (error(); as e) {
@@ -191,7 +199,7 @@ function entrarCon(r: RespuestaLogin, sesion: SesionService, router: Router) {
         <st-tarjeta-info>
           ¿No te han registrado? Pídelo en caja la próxima vez que visites un restaurante Starly.
           @if (cuentasPrueba) {
-            Prueba con maria&#64;starly.com.
+            Prueba con 55 1122 3344.
           }
         </st-tarjeta-info>
       </form>
@@ -204,15 +212,15 @@ export class ActivarPagina {
   private readonly sesion = inject(SesionService);
   private readonly router = inject(Router);
 
-  protected readonly email = signal('');
+  protected readonly telefono = signal('');
   protected readonly password = signal('');
   protected readonly confirmar = signal('');
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
 
   protected activar() {
-    const error = !this.email().trim()
-      ? 'Escribe el correo con el que te registraron'
+    const error = this.telefono().replace(/\D/g, '').length < 8
+      ? 'Escribe el teléfono con el que te registraron'
       : this.password().length < 4
         ? 'La contraseña debe tener al menos 4 caracteres'
         : this.password() !== this.confirmar()
@@ -222,7 +230,7 @@ export class ActivarPagina {
     if (error) return;
 
     this.cargando.set(true);
-    this.api.activar(this.email().trim(), this.password()).subscribe({
+    this.api.activar(this.telefono().replace(/\D/g, ''), this.password()).subscribe({
       next: (r) => entrarCon(r, this.sesion, this.router),
       error: (e) => {
         this.error.set(mensajeDeError(e));
@@ -451,7 +459,9 @@ export class NotificacionesPagina {
         <div class="espacio-8"></div>
         <st-avatar [texto]="nombre()" [tam]="88" />
         <h1 class="headline-small" style="margin-top:12px">{{ nombre() }}</h1>
-        <p class="body-medium blanco-suave">{{ email() }}</p>
+        @if (email()) {
+          <p class="body-medium blanco-suave">{{ email() }}</p>
+        }
         <span class="pildora label-large" style="margin-top:12px;background:rgb(255 255 255 / 0.2);color:#fff;padding:6px 14px">
           {{ etiqueta() }}
         </span>
@@ -483,7 +493,7 @@ export class NotificacionesPagina {
 })
 export class Perfil {
   readonly nombre = input.required<string>();
-  readonly email = input.required<string>();
+  readonly email = input<string | null>(null);
   readonly etiqueta = input.required<string>();
   readonly datos = input.required<[string, string][]>();
 

@@ -4,17 +4,22 @@ import { Router, RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { mensajeDeError } from '../core/auth';
-import { esCorreoValido, formatearDinero } from '../core/formato';
+import { formatearDinero, formatearTelefono, sinAcentos } from '../core/formato';
 import {
   ClienteEmpresa,
+  CorteDia,
   Empresa,
   EstadisticasAvanzadas,
   EstadisticasEmpresa,
   MESES_VIGENCIA_PUNTOS,
   MONTO_MAXIMO_COMPRA,
-  PESOS_POR_PUNTO,
+  REGLA_PREDETERMINADA,
+  ReglaPuntos,
+  gastoParaPuntos,
+  descuentoConPuntos,
   Movimiento,
   Recompensa,
+  ResumenCanje,
   TIPOS_RECOMPENSA,
   TipoRecompensa,
   ViaCodigo,
@@ -24,6 +29,7 @@ import {
 } from '../core/modelos';
 import { SesionService } from '../core/sesion.service';
 import { ToastService } from '../core/toast.service';
+import { TicketService } from '../core/ticket.service';
 import {
   Avatar,
   BotonVolver,
@@ -64,6 +70,8 @@ export class EmpresaActual {
     const e = this.empresa();
     return e ? planDesde(e.plan) : null;
   });
+  /** Regla de puntos del negocio (la predeterminada mientras no se carga). */
+  readonly regla = computed(() => this.empresa()?.reglaPuntos ?? REGLA_PREDETERMINADA);
 
   cargar() {
     const id = this.sesion.usuario()?.empresaId;
@@ -122,6 +130,18 @@ export class EmpresaActual {
             <p class="body-small secundario">{{ a.subtitulo }}</p>
           </a>
         }
+      </div>
+      <div class="px-20" style="margin-top:12px">
+        <a class="tarjeta r20 e1 p16 fila gap-12" routerLink="/empresa/puntos">
+          <span style="width:42px;height:42px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--ambar);background:color-mix(in srgb, var(--ambar) 15%, transparent)">
+            <st-icono nombre="estrella" />
+          </span>
+          <div class="crece">
+            <p class="title-small">Regla de puntos</p>
+            <p class="body-small secundario">{{ textoRegla(regla()) }}</p>
+          </div>
+          <span class="label-large primario">Cambiar</span>
+        </a>
       </div>
 
       @if (plan(); as p) {
@@ -199,6 +219,8 @@ export class EmpresaPanel {
   private readonly usuario = inject(SesionService).usuario()!;
   protected readonly empresa = inject(EmpresaActual).empresa;
   protected readonly plan = inject(EmpresaActual).plan;
+  protected readonly regla = inject(EmpresaActual).regla;
+  protected readonly textoRegla = textoRegla;
   protected readonly nombre = computed(() => this.empresa()?.nombre ?? this.usuario.nombre);
   protected readonly stats = signal<EstadisticasEmpresa | null>(null);
   protected readonly avanzadas = signal<EstadisticasAvanzadas | null>(null);
@@ -207,8 +229,10 @@ export class EmpresaPanel {
   protected readonly error = signal<string | null>(null);
 
   protected readonly acciones: { titulo: string; subtitulo: string; icono: NombreIcono; color: string; ruta: string }[] = [
-    { titulo: 'Registrar cliente', subtitulo: 'Nombre y correo', icono: 'agregar', color: 'var(--violeta)', ruta: '/empresa/clientes/nuevo' },
+    { titulo: 'Registrar cliente', subtitulo: 'Nombre y teléfono', icono: 'agregar', color: 'var(--violeta)', ruta: '/empresa/clientes/nuevo' },
     { titulo: 'Nueva recompensa', subtitulo: 'Para canje', icono: 'estrella', color: 'var(--coral)', ruta: '/empresa/recompensas/nueva' },
+    { titulo: 'Corte del día', subtitulo: 'Ventas y descuentos', icono: 'recibo', color: 'var(--verde)', ruta: '/empresa/corte' },
+    { titulo: 'Ventas', subtitulo: 'Cobrar o canjear', icono: 'carrito', color: 'var(--primary)', ruta: '/empresa/ventas' },
   ];
 
   constructor() {
@@ -238,12 +262,12 @@ export class EmpresaPanel {
 // ---------------------------------------------------------------- Ventas (caja)
 
 /**
- * Caja: el cajero escribe el código que el cliente muestra en «Mi código» (TL-0001) o su correo,
- * y se abre la ficha del cliente para registrar la compra o canjear.
+ * Caja: el cajero busca al cliente por nombre, teléfono, código (TL-0001) o correo; las coincidencias
+ * aparecen mientras escribe y al tocar una se abre su ficha para registrar la compra o canjear.
  */
 @Component({
   selector: 'st-empresa-ventas',
-  imports: [Campo, Icono, Cargando, EstadoVacio, FilaMovimiento, RouterLink, PuntosPipe],
+  imports: [Avatar, Campo, Icono, Cargando, EstadoVacio, FilaMovimiento, RouterLink, PuntosPipe],
   template: `
     <div class="pantalla con-barra">
       <header class="encabezado">
@@ -254,44 +278,90 @@ export class EmpresaPanel {
       <form class="tarjeta r24 e4 p20 mx-20" style="margin-top:20px;width:auto" (submit)="$event.preventDefault(); buscar()">
         <p class="title-medium">¿Quién está pagando?</p>
         <p class="body-small secundario" style="margin-top:2px">
-          Pide al cliente su código (lo ve en su app, en «Mi código») o su correo.
+          Busca al cliente por su nombre, teléfono o código, o escribe el código de canje de 6 dígitos que te dicta.
         </p>
         <div style="margin-top:14px">
-          <st-campo [(valor)]="codigo" etiqueta="Código o correo del cliente" icono="cuenta" placeholder="TL-0001" autocompletar="off" />
+          <st-campo
+            [(valor)]="codigo"
+            etiqueta="Nombre, teléfono o código"
+            icono="buscar"
+            placeholder="Ej. María, 55 1234 5678 o TL-0001"
+            autocompletar="off"
+          />
         </div>
-        @if (error(); as e) {
-          <p class="error-texto" style="margin-top:8px">{{ e }}</p>
-          @if (sugerirRegistro()) {
-            <a class="boton texto" style="margin-top:4px" routerLink="/empresa/clientes/nuevo">
-              <st-icono nombre="agregar" [tam]="18" /> Registrarlo como cliente nuevo
-            </a>
+
+        @if (esCodigoCanje()) {
+          <div class="tarjeta r16 p14 fila gap-12" style="margin-top:12px;border:2px solid var(--ambar)">
+            <st-icono nombre="regalo" />
+            <div class="crece">
+              <p class="title-small">¿Es un código de canje?</p>
+              <p class="body-small secundario">Verifica de quién es y qué quiere usar.</p>
+            </div>
+            <button type="button" class="boton r12 compacto" [disabled]="verificandoCodigo()" (click)="verificarCodigoCanje()">
+              @if (verificandoCodigo()) {
+                <span class="spinner chico"></span>
+              } @else {
+                Verificar
+              }
+            </button>
+          </div>
+        }
+        @if (codigo().trim().length >= 2) {
+          @if (clientes() === null) {
+            <div style="margin-top:12px"><st-cargando /></div>
+          } @else {
+            <div class="col" style="margin-top:12px;gap:8px">
+              @for (c of coincidencias(); track c.id) {
+                <button type="button" class="tarjeta p14 fila gap-12" style="width:100%;text-align:left;cursor:pointer" (click)="abrir(c)">
+                  <st-avatar [texto]="c.nombre" [tam]="40" fondo="var(--primary-container)" color="var(--primary)" />
+                  <div class="crece" style="min-width:0">
+                    <p class="title-small elipsis">{{ c.nombre }}</p>
+                    <p class="body-small secundario elipsis">{{ c.codigo }}{{ c.telefono ? ' · ' + tel(c.telefono) : '' }}</p>
+                  </div>
+                  <span class="title-small primario">{{ c.puntos | puntos }} pts</span>
+                </button>
+              } @empty {
+                <p class="body-small secundario">No encontramos «{{ codigo().trim() }}» entre tus clientes.</p>
+                <a class="boton texto" routerLink="/empresa/clientes/nuevo">
+                  <st-icono nombre="agregar" [tam]="18" /> Registrarlo como cliente nuevo
+                </a>
+              }
+              @if (totalCoincidencias() > coincidencias().length) {
+                <p class="body-small secundario centrado">
+                  y {{ totalCoincidencias() - coincidencias().length }} más… escribe un poco más para afinar
+                </p>
+              }
+            </div>
           }
         }
-        <button type="submit" class="boton mediano" style="margin-top:12px" [disabled]="!codigo().trim() || buscando()">
-          @if (buscando()) {
-            <span class="spinner chico"></span>
-          } @else {
-            <st-icono nombre="buscar" /> Buscar cliente
-          }
-        </button>
-        <div class="fila" style="justify-content:center;margin-top:6px;flex-wrap:wrap">
+
+        @if (error(); as e) {
+          <p class="error-texto" style="margin-top:8px">{{ e }}</p>
+        }
+        <div class="fila" style="justify-content:center;margin-top:10px;flex-wrap:wrap">
           <span class="body-small secundario">¿Es su primera visita?</span>
           <a class="boton texto" routerLink="/empresa/clientes/nuevo">Registrar cliente</a>
         </div>
       </form>
 
-      <h2 class="titulo-seccion">Compras de hoy</h2>
+      <div class="fila px-20" style="justify-content:space-between;align-items:center">
+        <h2 class="titulo-seccion" style="padding-left:0;padding-right:0">Movimientos de hoy</h2>
+        <a class="boton texto" routerLink="/empresa/corte"><st-icono nombre="recibo" [tam]="18" /> Corte del día</a>
+      </div>
       @if (actividad(); as lista) {
-        @if (comprasHoy().length) {
+        @if (movimientosHoy().length) {
           <p class="body-medium secundario px-20" style="margin-bottom:8px">
             {{ comprasHoy().length }} {{ comprasHoy().length === 1 ? 'compra' : 'compras' }} ·
             {{ puntosHoy() | puntos }} puntos dados
+            @if (canjesHoy() > 0) {
+              · {{ canjesHoy() }} {{ canjesHoy() === 1 ? 'canje' : 'canjes' }}
+            }
           </p>
         }
-        @for (m of comprasHoy(); track m.id) {
-          <st-fila-movimiento [m]="m" />
+        @for (m of movimientosHoy(); track m.id) {
+          <st-fila-movimiento [m]="m" [imprimible]="true" (imprimir)="imprimirTicket(m)" />
         } @empty {
-          <st-estado-vacio icono="carrito" titulo="Aún no hay compras hoy" mensaje="Busca al cliente con su código para registrar su primera compra." />
+          <st-estado-vacio icono="carrito" titulo="Aún no hay movimientos hoy" mensaje="Busca al cliente por su nombre o teléfono para registrar su primera compra." />
         }
       } @else {
         <st-cargando />
@@ -302,46 +372,125 @@ export class EmpresaPanel {
 export class EmpresaVentas {
   private readonly api = inject(ApiService);
   private readonly router = inject(Router);
+  private readonly tickets = inject(TicketService);
+  private readonly empresaActual = inject(EmpresaActual);
   protected readonly codigo = signal('');
   protected readonly error = signal<string | null>(null);
-  protected readonly sugerirRegistro = signal(false);
-  protected readonly buscando = signal(false);
-  protected readonly actividad = signal<Movimiento[] | null>(null);
-  protected readonly comprasHoy = computed(() => {
-    const hoy = new Date().toDateString();
-    return (this.actividad() ?? []).filter((m) => m.puntos > 0 && new Date(m.fecha).toDateString() === hoy);
+  /** Clientes del negocio; se cargan una vez al abrir la caja y se filtran aquí mientras se escribe. */
+  protected readonly clientes = signal<ClienteEmpresa[] | null>(null);
+  private readonly todasLasCoincidencias = computed(() => {
+    const texto = this.codigo().trim();
+    const lista = this.clientes();
+    return lista && texto.length >= 2 ? buscarClientes(lista, texto) : [];
   });
+  protected readonly coincidencias = computed(() => this.todasLasCoincidencias().slice(0, 6));
+  protected readonly totalCoincidencias = computed(() => this.todasLasCoincidencias().length);
+  protected readonly actividad = signal<Movimiento[] | null>(null);
+  protected readonly movimientosHoy = computed(() => {
+    const hoy = new Date().toDateString();
+    return (this.actividad() ?? []).filter((m) => new Date(m.fecha).toDateString() === hoy);
+  });
+  protected readonly comprasHoy = computed(() => this.movimientosHoy().filter((m) => m.puntos > 0));
+  protected readonly canjesHoy = computed(() => this.movimientosHoy().filter((m) => m.puntos < 0).length);
+  /** 6 dígitos exactos: puede ser el código de canje que dicta el cliente. */
+  protected readonly esCodigoCanje = computed(() => /^\d{6}$/.test(this.codigo().trim()));
+  protected readonly verificandoCodigo = signal(false);
   protected readonly puntosHoy = computed(() => this.comprasHoy().reduce((s, m) => s + m.puntos, 0));
+  protected readonly tel = formatearTelefono;
 
   constructor() {
+    this.empresaActual.cargar();
     this.api.actividadEmpresa().subscribe({ next: (a) => this.actividad.set(a), error: () => this.actividad.set([]) });
-  }
-
-  protected buscar() {
-    const texto = this.codigo().trim();
-    if (!texto) return;
-    this.buscando.set(true);
-    this.error.set(null);
-    this.sugerirRegistro.set(false);
     this.api.clientesEmpresa().subscribe({
-      next: (clientes) => {
-        this.buscando.set(false);
-        const buscado = normalizarCodigo(texto);
-        const c = clientes.find((x) => x.codigo?.toUpperCase() === buscado || x.email.toLowerCase() === texto.toLowerCase());
-        if (c) {
-          this.codigo.set('');
-          this.router.navigate(['/empresa/clientes', c.id]);
-        } else {
-          this.error.set(`No encontramos «${texto}» entre tus clientes.`);
-          this.sugerirRegistro.set(texto.includes('@'));
-        }
-      },
+      next: (c) => this.clientes.set(c),
       error: (e) => {
-        this.buscando.set(false);
+        this.clientes.set([]);
         this.error.set(mensajeDeError(e));
       },
     });
   }
+
+  /** Enter: abre la ficha si el texto es un código/correo/teléfono exacto o si hay una sola coincidencia. */
+  protected buscar() {
+    const lista = this.todasLasCoincidencias();
+    const texto = this.codigo().trim();
+    const digitos = texto.replace(/\D/g, '');
+    const exacto = lista.find(
+      (c) =>
+        c.codigo?.toUpperCase() === normalizarCodigo(texto) ||
+        (!!c.email && c.email.toLowerCase() === texto.toLowerCase()) ||
+        (!!c.telefono && c.telefono === digitos),
+    );
+    const elegido = exacto ?? (lista.length === 1 ? lista[0] : null);
+    if (elegido) this.abrir(elegido);
+  }
+
+  /** Código de canje escrito en Ventas: abre la ficha del cliente con el canje listo para confirmar. */
+  protected verificarCodigoCanje() {
+    const codigo = this.codigo().trim();
+    this.verificandoCodigo.set(true);
+    this.error.set(null);
+    this.api.verificarCodigoEnCaja(codigo).subscribe({
+      next: (res) => {
+        this.verificandoCodigo.set(false);
+        this.codigo.set('');
+        this.router.navigate(['/empresa/clientes', res.clienteId], { queryParams: { codigo } });
+      },
+      error: (e) => {
+        this.verificandoCodigo.set(false);
+        this.error.set(mensajeDeError(e));
+      },
+    });
+  }
+
+  /** En la actividad del negocio el título del movimiento es el nombre del cliente. */
+  protected imprimirTicket(m: Movimiento) {
+    this.tickets.imprimir({
+      negocio: this.empresaActual.empresa()?.nombre ?? '',
+      folio: m.folio ?? '',
+      fecha: m.fecha,
+      cliente: m.titulo,
+      concepto: m.puntos > 0 ? 'Compra' : m.descripcion,
+      puntos: m.puntos,
+      monto: m.monto,
+    });
+  }
+
+  protected abrir(c: ClienteEmpresa) {
+    this.codigo.set('');
+    this.router.navigate(['/empresa/clientes', c.id]);
+  }
+}
+
+/**
+ * Filtra clientes por nombre (sin acentos, palabras en cualquier orden), teléfono (solo dígitos,
+ * basta un fragmento de 3+), código (TL-0001, "0001", "1") o correo. Los aciertos exactos van primero.
+ */
+export function buscarClientes(clientes: ClienteEmpresa[], texto: string): ClienteEmpresa[] {
+  const limpio = texto.trim();
+  const q = sinAcentos(limpio);
+  if (!q) return [];
+  const palabras = q.split(/\s+/);
+  const digitos = limpio.replace(/\D/g, '');
+  const esNumero = /^[\d\s()+-]+$/.test(limpio);
+  const codigo = normalizarCodigo(limpio);
+
+  const puntaje = (c: ClienteEmpresa): number => {
+    if (c.codigo?.toUpperCase() === codigo) return 100;
+    if (c.telefono && esNumero && c.telefono === digitos) return 90;
+    if (c.email && c.email.toLowerCase() === limpio.toLowerCase()) return 80;
+    if (c.telefono && esNumero && digitos.length >= 3 && c.telefono.includes(digitos)) return 60;
+    const nombre = sinAcentos(c.nombre);
+    if (palabras.every((p) => nombre.includes(p))) return nombre.startsWith(q) ? 50 : 40;
+    if (c.email?.toLowerCase().includes(q) || c.codigo?.toLowerCase().includes(q)) return 20;
+    return 0;
+  };
+
+  return clientes
+    .map((c) => ({ c, p: puntaje(c) }))
+    .filter((x) => x.p > 0)
+    .sort((a, b) => b.p - a.p || a.c.nombre.localeCompare(b.c.nombre))
+    .map((x) => x.c);
 }
 
 /** "tl-0001", "TL0001", "0001" o "1" -> "TL-0001" (formato de User::codigo en el backend). */
@@ -391,7 +540,7 @@ function normalizarCodigo(texto: string): string {
                   {{ r.puntos | puntos }} pts
                 </span>
                 <span class="label-medium secundario crece">
-                  {{ etiqueta(r.tipo) }} · se gana con {{ r.puntos * pesosPorPunto | dinero }}{{ r.activa ? '' : ' · Pausada' }}
+                  {{ etiqueta(r.tipo) }} · se gana con {{ gasto(r.puntos) | dinero }}{{ r.activa ? '' : ' · Pausada' }}
                 </span>
                 <a class="boton-icono" [routerLink]="['/empresa/recompensas', r.id]" aria-label="Editar"><st-icono nombre="editar" /></a>
                 <button type="button" class="boton-icono coral" aria-label="Eliminar" (click)="aEliminar.set(r)">
@@ -430,7 +579,8 @@ export class EmpresaRecompensas {
   protected readonly error = signal<string | null>(null);
   protected readonly aEliminar = signal<Recompensa | null>(null);
   protected readonly etiqueta = etiquetaTipo;
-  protected readonly pesosPorPunto = PESOS_POR_PUNTO;
+  private readonly regla = inject(EmpresaActual).regla;
+  protected readonly gasto = (puntos: number) => gastoParaPuntos(puntos, this.regla());
   /** Recompensas activas que permite el plan; null = sin límite (o aún no se sabe el plan). */
   private readonly plan = inject(EmpresaActual).plan;
   protected readonly limite = computed(() => this.plan()?.limiteRecompensas ?? null);
@@ -477,7 +627,7 @@ export class EmpresaRecompensas {
 
 @Component({
   selector: 'st-empresa-recompensa-form',
-  imports: [BotonVolver, Campo, Icono, Switch, Cargando, DineroPipe],
+  imports: [BotonVolver, Campo, Icono, Switch, Cargando, DineroPipe, PuntosPipe],
   template: `
     @if (listo()) {
       <div class="pantalla">
@@ -498,8 +648,8 @@ export class EmpresaRecompensas {
               </p>
             }
             <p class="body-small secundario" [style.margin-top]="gastoNecesario() > 0 ? '6px' : '0'">
-              Se da 1 punto por cada {{ pesosPorPunto | dinero }} gastados. Recomendación: pon tantos puntos como pesos vale la
-              recompensa (un café de $50 = 50 puntos). Así regresas cerca del 10% de lo que vendes.
+              Tu regla: {{ textoRegla(regla()) }} (la cambias desde el Panel). Para regresar cerca del 10% de lo que vendes,
+              una recompensa de $50 debería costar {{ sugerido50() | puntos }} puntos.
             </p>
           </div>
 
@@ -553,10 +703,13 @@ export class EmpresaRecompensaForm {
   protected readonly error = signal<string | null>(null);
   protected readonly guardando = signal(false);
   protected readonly tipos = TIPOS_RECOMPENSA;
-  protected readonly pesosPorPunto = PESOS_POR_PUNTO;
-  protected readonly gastoNecesario = computed(() => (Number(this.puntos()) || 0) * PESOS_POR_PUNTO);
+  protected readonly regla = inject(EmpresaActual).regla;
+  protected readonly textoRegla = textoRegla;
+  protected readonly gastoNecesario = computed(() => gastoParaPuntos(Number(this.puntos()) || 0, this.regla()));
+  protected readonly sugerido50 = computed(() => Math.max(1, Math.round((50 * 10 * this.regla().puntos) / this.regla().monto)));
 
   ngOnInit() {
+    inject(EmpresaActual).cargar();
     if (this.esNueva()) {
       this.listo.set(true);
       return;
@@ -642,7 +795,7 @@ export class EmpresaRecompensaForm {
         </p>
       </header>
       <div style="padding:16px 20px 8px">
-        <st-campo [(valor)]="busqueda" etiqueta="Buscar por nombre, correo o código" icono="buscar" />
+        <st-campo [(valor)]="busqueda" etiqueta="Buscar por nombre, teléfono, correo o código" icono="buscar" />
       </div>
       @if (error(); as e) {
         <st-estado-vacio icono="aviso" titulo="No se pudo cargar" [mensaje]="e" />
@@ -651,7 +804,7 @@ export class EmpresaRecompensaForm {
           <st-estado-vacio
             icono="persona"
             titulo="Aún no tienes clientes"
-            mensaje="Registra a tus comensales con su nombre y correo para empezar a registrar sus compras."
+            mensaje="Registra a tus comensales con su nombre y teléfono para empezar a registrar sus compras."
           />
         } @else {
           @for (c of lista; track c.id) {
@@ -660,7 +813,7 @@ export class EmpresaRecompensaForm {
                 <st-avatar [texto]="c.nombre" [tam]="44" fondo="var(--primary-container)" color="var(--primary)" />
                 <div class="crece">
                   <p class="title-small elipsis">{{ c.nombre }}</p>
-                  <p class="body-small secundario elipsis">{{ c.email }} · {{ c.codigo }}</p>
+                  <p class="body-small secundario elipsis">{{ c.codigo }}{{ c.telefono ? ' · ' + tel(c.telefono) : c.email ? ' · ' + c.email : '' }}</p>
                   @if (!c.activo) {
                     <span
                       class="pildora mini"
@@ -696,9 +849,11 @@ export class EmpresaClientes {
   protected readonly clientes = signal<ClienteEmpresa[] | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busqueda = signal('');
+  protected readonly tel = formatearTelefono;
   protected readonly filtrados = computed(() => {
-    const q = this.busqueda().trim().toLowerCase();
-    return this.clientes()?.filter((c) => !q || [c.nombre, c.email, c.codigo].some((v) => v?.toLowerCase().includes(q))) ?? null;
+    const lista = this.clientes();
+    const q = this.busqueda().trim();
+    return lista && q ? buscarClientes(lista, q) : lista;
   });
 
   constructor() {
@@ -740,17 +895,25 @@ export class EmpresaClientes {
       <header class="encabezado">
         <st-boton-volver />
         <h1 class="headline-medium" style="margin-top:16px">Registrar cliente</h1>
-        <p class="body-medium blanco-suave" style="margin-top:4px">Solo necesitamos dos datos del comensal</p>
+        <p class="body-medium blanco-suave" style="margin-top:4px">Solo necesitamos su nombre y su teléfono</p>
       </header>
       <form class="pila" (submit)="$event.preventDefault(); registrar()">
         <st-campo [(valor)]="nombre" etiqueta="Nombre completo" icono="persona" placeholder="Ej. María López García" />
-        <st-campo [(valor)]="email" etiqueta="Correo electrónico" icono="correo" tipo="email" modo="email" placeholder="cliente@correo.com" />
+        <st-campo
+          [(valor)]="telefono"
+          etiqueta="Teléfono"
+          icono="telefono"
+          modo="tel"
+          autocompletar="tel"
+          [soloTelefono]="true"
+          placeholder="Ej. 55 1234 5678"
+        />
         @if (error(); as e) {
           <p class="error-texto">{{ e }}</p>
         }
         <button type="submit" class="boton grande" [disabled]="guardando()"><st-icono nombre="check" /> Registrar cliente</button>
         <st-tarjeta-info>
-          Con este correo el cliente activará su cuenta en la app Starly y verá sus puntos. Los puntos vencen {{ meses }} meses
+          Con este teléfono el cliente activará su cuenta en la app Starly y verá sus puntos. No le pedimos correo. Los puntos vencen {{ meses }} meses
           después de ganarlos.
         </st-tarjeta-info>
       </form>
@@ -762,21 +925,22 @@ export class EmpresaClienteNuevo {
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
   protected readonly nombre = signal('');
-  protected readonly email = signal('');
+  protected readonly telefono = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly guardando = signal(false);
   protected readonly meses = MESES_VIGENCIA_PUNTOS;
 
   protected registrar() {
     if (this.nombre().trim().length < 3) return this.error.set('Escribe el nombre completo');
-    if (!esCorreoValido(this.email())) return this.error.set('Escribe un correo válido');
+    const telefono = this.telefono().replace(/\D/g, '');
+    if (telefono.length < 8 || telefono.length > 15) return this.error.set('Escribe un teléfono válido (al menos 8 dígitos)');
     this.guardando.set(true);
     this.error.set(null);
-    this.api.registrarCliente(this.nombre().trim(), this.email().trim()).subscribe({
+    this.api.registrarCliente(this.nombre().trim(), telefono).subscribe({
       next: (r) => {
         this.toast.mostrar(
           r.esNuevo
-            ? `${r.nombre} quedó registrado. Ya puede activar su cuenta con su correo.`
+            ? `${r.nombre} quedó registrado. Ya puede activar su cuenta con su teléfono.`
             : r.yaRegistrado
               ? `${r.nombre} ya era tu cliente. Abrimos su ficha.`
               : `${r.nombre} ya tenía cuenta Starly; lo agregamos a tus clientes.`,
@@ -798,7 +962,7 @@ export class EmpresaClienteNuevo {
   selector: 'st-empresa-cliente-detalle',
   imports: [
     BotonVolver, Avatar, Campo, Icono, IconoRecompensa, Dialogo, PuntosPipe, DineroPipe, FechaPipe, FechaHoraPipe,
-    TarjetaInfo, EstadoVacio, Cargando,
+    TarjetaInfo, EstadoVacio, Cargando, FilaMovimiento,
   ],
   template: `
     @if (cliente(); as c) {
@@ -809,7 +973,11 @@ export class EmpresaClienteNuevo {
             <st-avatar [texto]="c.nombre" [tam]="60" />
             <div class="crece">
               <p class="title-large">{{ c.nombre }}</p>
-              <p class="body-small blanco-suave">{{ c.email }}</p>
+              @if (c.telefono) {
+                <p class="body-small blanco-suave">{{ tel(c.telefono) }}</p>
+              } @else if (c.email) {
+                <p class="body-small blanco-suave">{{ c.email }}</p>
+              }
               <p class="label-medium blanco-suave">{{ c.codigo }}</p>
             </div>
           </div>
@@ -834,8 +1002,8 @@ export class EmpresaClienteNuevo {
         @if (!c.activo) {
           <div class="px-20" style="margin-top:16px">
             <st-tarjeta-info>
-              Este cliente aún no activa su cuenta. Puede hacerlo desde la app con «Activa tu cuenta» usando {{ c.email }}. Sus puntos
-              se guardan mientras tanto.
+              Este cliente aún no activa su cuenta. Puede hacerlo desde la app con «Activa tu cuenta» usando su teléfono. Sus puntos
+              se guardan mientras tanto; para canjear recompensas necesita la app.
             </st-tarjeta-info>
           </div>
         }
@@ -844,18 +1012,13 @@ export class EmpresaClienteNuevo {
         <h2 class="titulo-seccion">Registrar compra</h2>
         <form class="col gap-12 px-20" (submit)="$event.preventDefault(); revisarCompra()">
           <st-campo [(valor)]="monto" etiqueta="Total de la compra ($)" icono="carrito" modo="decimal" [soloMonto]="true" placeholder="0.00" />
-          <st-campo [(valor)]="ticket" etiqueta="Folio del ticket de tu caja" icono="recibo" placeholder="Ej. A-1023" autocompletar="off" />
-          <p class="body-small secundario" style="margin-top:-6px">
-            Así la misma compra no se registra dos veces. Si tu caja no da folio, déjalo vacío.
-          </p>
-          <st-campo [(valor)]="concepto" etiqueta="Concepto (opcional)" icono="editar" />
           <div class="tarjeta r16 p14 fila gap-12">
             <st-icono nombre="estrella" />
             <p class="body-medium crece">
               @if (puntosCalculados() > 0) {
                 El cliente ganará <strong>{{ puntosCalculados() | puntos }} puntos</strong>
               } @else if (monto() && !errorMonto()) {
-                El mínimo es {{ pesosPorPunto | dinero }} para ganar 1 punto
+                El mínimo es {{ montoMinimo() | dinero }} para ganar 1 punto
               } @else {
                 Escribe el total del ticket para calcular los puntos
               }
@@ -875,25 +1038,40 @@ export class EmpresaClienteNuevo {
             }
           </button>
           <p class="body-small secundario centrado">
-            {{ reglaPuntos }} Los puntos vencen en {{ meses }} meses.
+            Tu regla: {{ reglaPuntos() }}. Los puntos vencen en {{ meses }} meses.
           </p>
         </form>
 
-        <h2 class="titulo-seccion">Puede canjear</h2>
-        @for (r of alcanzables(); track r.id) {
-          <div class="lista-item-6">
-            <div class="tarjeta r20 e1 p16 fila gap-14">
-              <st-icono-recompensa [tipo]="r.tipo" />
-              <div class="crece">
-                <p class="title-small">{{ r.nombre }}</p>
-                <p class="body-small secundario">{{ etiqueta(r.tipo) }} · {{ r.puntos | puntos }} pts</p>
-              </div>
-              <button type="button" class="boton r12 compacto" (click)="abrirCanje(r)">Canjear</button>
-            </div>
-          </div>
-        } @empty {
-          <p class="body-medium secundario px-20">Todavía no le alcanza para ninguna recompensa.</p>
-        }
+        <!-- El cliente genera el código en su app (recompensa o descuento) y se lo dicta al cajero -->
+        <h2 class="titulo-seccion">Canjear puntos</h2>
+        <form class="col gap-12 px-20" (submit)="$event.preventDefault(); verificarCodigo()">
+          <p class="body-medium secundario">
+            Tiene <strong>{{ c.puntos | puntos }} puntos</strong> ({{ saldoEnDinero() | dinero }}). Para usarlos, el cliente elige en su
+            app una recompensa o un descuento y te dicta el código de 6 dígitos.
+          </p>
+          <st-campo [(valor)]="codigoCanje" etiqueta="Código del cliente" icono="candado" modo="numeric" [soloNumeros]="true" autocompletar="off" />
+          @if (errorCanje(); as e) {
+            <p class="error-texto">{{ e }}</p>
+          }
+          <button type="submit" class="boton mediano" [disabled]="codigoCanje().length !== 6 || procesandoCanje()">
+            @if (procesandoCanje()) {
+              <span class="spinner chico"></span>
+            } @else {
+              <st-icono nombre="check" /> Verificar código
+            }
+          </button>
+          @if (!c.activo) {
+            <p class="body-small secundario">
+              Aún no usa la app: para canjear necesita activar su cuenta con su teléfono{{ c.telefono ? ' (' + tel(c.telefono) + ')' : '' }}.
+            </p>
+          }
+          @if (alcanzables().length) {
+            <p class="body-small secundario">
+              Le alcanza para: {{ nombresAlcanzables() }}.
+            </p>
+          }
+        </form>
+        <div class="espacio-8"></div>
 
         @if (faltantes().length) {
           <h2 class="titulo-seccion">Le falta poco</h2>
@@ -905,13 +1083,30 @@ export class EmpresaClienteNuevo {
                   <p class="title-small">{{ r.nombre }}</p>
                   <p class="body-small secundario">
                     {{ etiqueta(r.tipo) }} · le faltan {{ r.puntos - c.puntos | puntos }} pts (gastar
-                    {{ (r.puntos - c.puntos) * pesosPorPunto | dinero }} más)
+                    {{ gasto(r.puntos - c.puntos) | dinero }} más)
                   </p>
                 </div>
               </div>
             </div>
           }
         }
+
+        <h2 class="titulo-seccion">Historial</h2>
+        @if (movimientos(); as lista) {
+          @for (m of lista.slice(0, limiteHistorial()); track m.id) {
+            <st-fila-movimiento [m]="m" [imprimible]="true" (imprimir)="imprimirTicket(m)" />
+          } @empty {
+            <p class="body-medium secundario px-20">Aún no tiene compras ni canjes en tu negocio.</p>
+          }
+          @if (lista.length > limiteHistorial()) {
+            <div class="px-20">
+              <button type="button" class="boton texto" (click)="limiteHistorial.set(limiteHistorial() + 10)">Ver más</button>
+            </div>
+          }
+        } @else {
+          <st-cargando />
+        }
+        <div class="espacio-20"></div>
 
         <!-- Comprobante del canje: el cajero anota el folio en su caja (cortesía / descuento) -->
         <st-dialogo [abierto]="comprobante() !== null" titulo="Canje confirmado" [centrado]="true" (cerrar)="comprobante.set(null)">
@@ -927,14 +1122,18 @@ export class EmpresaClienteNuevo {
             <p class="headline-small centrado" style="letter-spacing:2px">{{ cp.folio }}</p>
             <div class="tarjeta r16 p14" style="margin-top:12px">
               <p class="body-medium"><strong>{{ cp.recompensa }}</strong></p>
+              @if (cp.monto != null) {
+                <p class="body-small secundario">Descuéntalo del total de su cuenta en tu caja.</p>
+              }
               <p class="body-small secundario">{{ cp.cliente }} · -{{ cp.puntos | puntos }} puntos</p>
               <p class="body-small secundario">{{ cp.fecha | fechaHora }}</p>
             </div>
             <p class="body-small secundario" style="margin-top:10px">
-              Anota este folio en tu caja al registrar la cortesía o el descuento. El cliente también lo ve en su historial.
+              El cliente también lo ve en su historial. Si lo necesitas en papel, imprime el ticket.
             </p>
           }
           <ng-container acciones>
+            <button type="button" class="boton texto" (click)="imprimirComprobante()"><st-icono nombre="imprimir" [tam]="18" /> Imprimir</button>
             <button type="button" class="boton r12" (click)="comprobante.set(null)">Listo</button>
           </ng-container>
         </st-dialogo>
@@ -945,81 +1144,36 @@ export class EmpresaClienteNuevo {
             Compra de <strong>{{ montoNumero() | dinero }}</strong> para {{ c.nombre }}.
             Ganará <strong>{{ puntosCalculados() | puntos }} puntos</strong>.
           </p>
-          <p class="body-small secundario" style="margin-top:6px">
-            {{ ticket().trim() ? 'Ticket ' + ticket().trim().toUpperCase() : 'Sin folio de ticket' }}
-          </p>
-          @if (concepto().trim(); as txt) {
-            <p class="body-small secundario" style="margin-top:6px">{{ txt }}</p>
-          }
+          <p class="body-small secundario" style="margin-top:6px">El folio del ticket se genera solo.</p>
           <ng-container acciones>
             <button type="button" class="boton texto" (click)="confirmandoCompra.set(false)">Corregir</button>
             <button type="button" class="boton r12" (click)="registrar()">Sí, registrar</button>
           </ng-container>
         </st-dialogo>
 
-        <st-dialogo [abierto]="aCanjear() !== null" titulo="Canjear recompensa" (cerrar)="cerrarCanje()">
-          @if (aCanjear(); as r) {
-            <p><strong>{{ r.nombre }}</strong> · {{ r.puntos | puntos }} pts de {{ c.nombre }}</p>
-            @if (viaCodigo(); as via) {
-              <p style="margin-top:8px">
-                @if (via === 'APP') {
-                  El código de 6 dígitos ya aparece en la app de {{ c.nombre }}, dentro de tu negocio. Pídele que te lo dicte.
-                } @else {
-                  Enviamos un código de 6 dígitos a <strong>{{ enviadoA() }}</strong>. Pídele al cliente que te lo dicte.
-                }
-              </p>
-              <div style="margin-top:12px">
-                <st-campo [(valor)]="codigoCanje" etiqueta="Código" icono="candado" modo="numeric" [soloNumeros]="true" />
-              </div>
-              <div class="fila gap-8" style="margin-top:4px;flex-wrap:wrap">
-                <button type="button" class="boton texto" [disabled]="procesandoCanje()" (click)="pedirCodigo(via)">
-                  Generar otro código
-                </button>
-                @if (via === 'APP') {
-                  <button type="button" class="boton texto" [disabled]="procesandoCanje()" (click)="pedirCodigo('CORREO')">
-                    Mejor enviarlo al correo
-                  </button>
-                } @else if (c.activo) {
-                  <button type="button" class="boton texto" [disabled]="procesandoCanje()" (click)="pedirCodigo('APP')">
-                    Mejor mostrarlo en su app
-                  </button>
-                }
-              </div>
-            } @else {
-              <p style="margin-top:8px">
-                Para proteger sus puntos, el cliente tiene que darte un código de 6 dígitos. Sin ese código no se descuentan.
-              </p>
-              <div class="col gap-8" style="margin-top:14px">
-                @if (c.activo) {
-                  <button type="button" class="boton r12" [disabled]="procesandoCanje()" (click)="pedirCodigo('APP')">
-                    Mostrar en la app del cliente
-                  </button>
-                }
-                <button
-                  type="button"
-                  class="boton r12"
-                  [class.contorno]="c.activo"
-                  [disabled]="procesandoCanje()"
-                  (click)="pedirCodigo('CORREO')"
-                >
-                  Enviar a su correo ({{ c.email }})
-                </button>
-              </div>
-              @if (!c.activo) {
-                <p class="body-small secundario" style="margin-top:8px">Este cliente aún no usa la app; el código va a su correo.</p>
+        <!-- Lo que autoriza el código: el cajero confirma antes de descontar -->
+        <st-dialogo
+          [abierto]="porConfirmar() !== null"
+          [titulo]="porConfirmar()?.tipo === 'DESCUENTO' ? 'Descuento con puntos' : 'Canjear recompensa'"
+          (cerrar)="porConfirmar.set(null)"
+        >
+          @if (porConfirmar(); as pc) {
+            <p><strong>{{ pc.concepto }}</strong></p>
+            <p class="body-small secundario" style="margin-top:4px">{{ c.nombre }} · usa {{ pc.puntos | puntos }} puntos</p>
+            <p style="margin-top:10px">
+              @if (pc.tipo === 'DESCUENTO') {
+                Descuenta <strong>{{ pc.monto | dinero }}</strong> del total de su cuenta en tu caja.
+              } @else {
+                Entrégale «{{ pc.concepto }}».
               }
-            }
+            </p>
             @if (errorCanje(); as e) {
               <p class="error-texto" style="margin-top:8px">{{ e }}</p>
             }
           }
           <ng-container acciones>
-            <button type="button" class="boton texto" (click)="cerrarCanje()">Cancelar</button>
-            @if (viaCodigo()) {
-              <button type="button" class="boton r12" [disabled]="codigoCanje().length !== 6 || procesandoCanje()" (click)="confirmarCanje()">
-                Confirmar canje
-              </button>
-            }
+            <button type="button" class="boton texto" (click)="porConfirmar.set(null)">Cancelar</button>
+            <button type="button" class="boton r12" [disabled]="procesandoCanje()" (click)="confirmarCanje()">Confirmar canje</button>
           </ng-container>
         </st-dialogo>
       </div>
@@ -1035,9 +1189,16 @@ export class EmpresaClienteNuevo {
 })
 export class EmpresaClienteDetalle {
   readonly id = input.required<string>();
+  /** ?codigo=123456: el cajero lo escribió en Ventas; se verifica al abrir la ficha. */
+  readonly codigo = input<string>();
   private readonly api = inject(ApiService);
   private readonly toast = inject(ToastService);
+  private readonly tickets = inject(TicketService);
+  private readonly empresaActual = inject(EmpresaActual);
+  protected readonly movimientos = signal<Movimiento[] | null>(null);
+  protected readonly limiteHistorial = signal(10);
   protected readonly cliente = signal<ClienteEmpresa | null>(null);
+  protected readonly tel = formatearTelefono;
   protected readonly error = signal<string | null>(null);
   protected readonly recompensas = signal<Recompensa[]>([]);
   /** Recompensas activas que ya puede canjear y las que le faltan, para atenderlo en caja. */
@@ -1048,34 +1209,45 @@ export class EmpresaClienteDetalle {
     this.recompensas().filter((r) => r.activa && r.puntos > (this.cliente()?.puntos ?? 0)),
   );
   protected readonly etiqueta = etiquetaTipo;
-  protected readonly pesosPorPunto = PESOS_POR_PUNTO;
-  protected readonly aCanjear = signal<Recompensa | null>(null);
-  /** null = todavía no se pide el código; si no, por dónde lo recibió el cliente. */
-  protected readonly viaCodigo = signal<ViaCodigo | null>(null);
-  protected readonly enviadoA = signal<string | null>(null);
+  protected readonly gasto = (puntos: number) => gastoParaPuntos(puntos, this.regla());
+  protected readonly montoMinimo = computed(() => gastoParaPuntos(1, this.regla()));
+  protected readonly regla = this.empresaActual.regla;
+  protected readonly saldoEnDinero = computed(() => descuentoConPuntos((this.cliente()?.puntos ?? 0) * this.regla().valorPunto, this.regla())[1]);
+  protected readonly nombresAlcanzables = computed(() => this.alcanzables().map((r) => r.nombre).join(', '));
+  /** Lo que autoriza el código verificado, en espera de que el cajero confirme. */
+  protected readonly porConfirmar = signal<ResumenCanje | null>(null);
   protected readonly codigoCanje = signal('');
   protected readonly errorCanje = signal<string | null>(null);
   protected readonly procesandoCanje = signal(false);
   protected readonly monto = signal('');
-  protected readonly concepto = signal('');
   protected readonly guardando = signal(false);
   protected readonly confirmandoCompra = signal(false);
-  /** Folio del ticket de la caja del restaurante (opcional). */
-  protected readonly ticket = signal('');
   protected readonly errorCompra = signal<string | null>(null);
   /** Comprobante del último canje confirmado (se muestra para anotarlo en la caja). */
-  protected readonly comprobante = signal<{ folio: string; recompensa: string; puntos: number; cliente: string; fecha: string } | null>(null);
+  protected readonly comprobante = signal<{
+    folio: string;
+    recompensa: string;
+    puntos: number;
+    cliente: string;
+    fecha: string;
+    monto: number | null;
+  } | null>(null);
   protected readonly montoNumero = computed(() => Number(this.monto()) || 0);  /** Vista previa; el backend vuelve a calcular los puntos con la misma regla. */
-  protected readonly puntosCalculados = computed(() => puntosPorCompra(Number(this.monto())));
+  protected readonly puntosCalculados = computed(() => puntosPorCompra(Number(this.monto()), this.regla()));
   protected readonly errorMonto = computed(() =>
     Number(this.monto()) > MONTO_MAXIMO_COMPRA ? `El monto no puede ser mayor a ${formatearDinero(MONTO_MAXIMO_COMPRA)}` : null,
   );
-  protected readonly reglaPuntos =
-    `Se da 1 punto por cada ${formatearDinero(PESOS_POR_PUNTO)} gastados.`;
+  protected readonly reglaPuntos = computed(() => textoRegla(this.regla()));
   protected readonly meses = MESES_VIGENCIA_PUNTOS;
 
   ngOnInit() {
+    this.empresaActual.cargar();
     this.cargar();
+    const codigo = this.codigo();
+    if (codigo && /^\d{6}$/.test(codigo)) {
+      this.codigoCanje.set(codigo);
+      this.verificarCodigo();
+    }
   }
 
   private cargar() {
@@ -1090,46 +1262,45 @@ export class EmpresaClienteDetalle {
       },
       error: (e) => this.error.set(mensajeDeError(e)),
     });
+    this.api.movimientosCliente(id).subscribe({ next: (m) => this.movimientos.set(m), error: () => this.movimientos.set([]) });
   }
 
-  protected abrirCanje(r: Recompensa) {
-    this.aCanjear.set(r);
-    this.viaCodigo.set(null);
-    this.enviadoA.set(null);
-    this.codigoCanje.set('');
-    this.errorCanje.set(null);
+  /** En la ficha el título del movimiento es el concepto ("Compra" o "Canje: …"). */
+  protected imprimirTicket(m: Movimiento) {
+    this.tickets.imprimir({
+      negocio: this.empresaActual.empresa()?.nombre ?? '',
+      folio: m.folio ?? '',
+      fecha: m.fecha,
+      cliente: this.cliente()?.nombre ?? '',
+      concepto: m.titulo,
+      puntos: m.puntos,
+      monto: m.monto,
+    });
   }
 
-  /** Cancelar (o tocar fuera del diálogo): si ya se había pedido un código, se anula en ese momento. */
-  protected cerrarCanje() {
-    if (this.anularCodigoPendiente()) this.toast.mostrar('Canje cancelado · el código quedó anulado');
-    this.aCanjear.set(null);
+  protected imprimirComprobante() {
+    const cp = this.comprobante();
+    if (!cp) return;
+    this.tickets.imprimir({
+      negocio: this.empresaActual.empresa()?.nombre ?? '',
+      folio: cp.folio,
+      fecha: cp.fecha,
+      cliente: cp.cliente,
+      concepto: cp.monto != null ? cp.recompensa : 'Canje: ' + cp.recompensa,
+      puntos: -cp.puntos,
+      monto: cp.monto,
+    });
   }
 
-  /** Si el cajero sale de la ficha con el diálogo abierto, el código tampoco debe quedar vivo. */
-  ngOnDestroy() {
-    this.anularCodigoPendiente();
-  }
-
-  /** Devuelve true si había un código pedido y se mandó a anular. */
-  private anularCodigoPendiente(): boolean {
-    if (!this.aCanjear() || !this.viaCodigo()) return false;
-    this.viaCodigo.set(null);
-    this.api.cancelarCodigoCanje(Number(this.id())).subscribe({ error: () => undefined });
-    return true;
-  }
-
-  protected pedirCodigo(via: ViaCodigo) {
-    const r = this.aCanjear();
-    if (!r) return;
+  /** Paso 1: revisa qué autoriza el código que dicta el cliente. */
+  protected verificarCodigo() {
+    if (this.codigoCanje().length !== 6) return;
     this.procesandoCanje.set(true);
     this.errorCanje.set(null);
-    this.api.solicitarCodigoCanje(Number(this.id()), r.id, via).subscribe({
+    this.api.verificarCanje(Number(this.id()), this.codigoCanje()).subscribe({
       next: (res) => {
-        this.viaCodigo.set(res.via);
-        this.enviadoA.set(res.enviadoA);
-        this.codigoCanje.set('');
         this.procesandoCanje.set(false);
+        this.porConfirmar.set(res);
       },
       error: (e) => {
         this.errorCanje.set(mensajeDeError(e));
@@ -1138,27 +1309,27 @@ export class EmpresaClienteDetalle {
     });
   }
 
+  /** Paso 2: confirma; los puntos y el monto salen del código, no de la caja. */
   protected confirmarCanje() {
-    const r = this.aCanjear();
-    if (!r) return;
     this.procesandoCanje.set(true);
     this.errorCanje.set(null);
-    this.api.confirmarCanje(Number(this.id()), r.id, this.codigoCanje()).subscribe({
+    this.api.confirmarCanje(Number(this.id()), this.codigoCanje()).subscribe({
       next: (res) => {
         this.procesandoCanje.set(false);
-        this.aCanjear.set(null);
+        this.porConfirmar.set(null);
+        this.codigoCanje.set('');
         this.comprobante.set({
           folio: res.folio,
-          recompensa: r.nombre,
-          puntos: r.puntos,
+          recompensa: res.concepto,
+          puntos: res.puntos,
           cliente: this.cliente()?.nombre ?? '',
           fecha: res.fecha,
+          monto: res.monto,
         });
         this.cargar();
       },
       error: (e) => {
         this.errorCanje.set(mensajeDeError(e));
-        this.codigoCanje.set('');
         this.procesandoCanje.set(false);
       },
     });
@@ -1176,17 +1347,15 @@ export class EmpresaClienteDetalle {
     if (this.puntosCalculados() <= 0 || this.errorMonto()) return;
     this.errorCompra.set(null);
     this.guardando.set(true);
-    this.api.registrarCompra(Number(this.id()), monto, this.concepto().trim(), this.ticket().trim()).subscribe({
-      next: ({ puntos }) => {
-        this.toast.mostrar(`Compra de ${formatearDinero(monto)} registrada · +${puntos} puntos`);
+    this.api.registrarCompra(Number(this.id()), monto).subscribe({
+      next: ({ puntos, folio }) => {
+        this.toast.mostrar(`Compra de ${formatearDinero(monto)} registrada · +${puntos} puntos${folio ? ' · Folio ' + folio : ''}`);
         this.monto.set('');
-        this.concepto.set('');
-        this.ticket.set('');
         this.guardando.set(false);
         this.cargar();
       },
       error: (e) => {
-        // Junto al formulario (no en un aviso que se va): p. ej. "El ticket A-1023 ya se registró el..."
+        // Junto al formulario (no en un aviso que se va): p. ej. "Esta compra ya se registró hace un momento..."
         this.errorCompra.set(mensajeDeError(e));
         this.guardando.set(false);
       },
@@ -1206,13 +1375,299 @@ export class EmpresaPerfil {
   protected readonly empresa = inject(EmpresaActual).empresa;
   protected readonly etiqueta = computed(() => `Empresa · Plan ${this.empresa()?.plan ?? ''}`);
   protected readonly datos = computed<[string, string][]>(() => [
-    ['Correo', this.u.email],
+    ['Correo', this.u.email ?? '—'],
     ['Tipo de cuenta', 'Empresa'],
     ['Categoría', this.empresa()?.categoria ?? '—'],
+    ['Regla de puntos', textoRegla(this.empresa()?.reglaPuntos ?? REGLA_PREDETERMINADA)],
     ['Suscripción', `Plan ${this.empresa()?.plan ?? '—'}`],
   ]);
 
   constructor() {
     inject(EmpresaActual).cargar();
   }
+}
+
+// ---------------------------------------------------------------- Regla de puntos
+
+/** "1 punto por cada $10.00" / "15 puntos por cada $100.00" */
+export function textoRegla(r: ReglaPuntos): string {
+  return `${r.puntos} ${r.puntos === 1 ? 'punto' : 'puntos'} por cada ${formatearDinero(r.monto)}`;
+}
+
+/** Puntos que debería costar una recompensa de $valor para regresar ~10% de lo que se vende. */
+function puntosSugeridos(valor: number, r: ReglaPuntos): number {
+  return Math.max(1, Math.round((valor * 10 * r.puntos) / r.monto));
+}
+
+/**
+ * Cada negocio decide cuántos puntos da: "por cada $X de compra, el cliente gana Y puntos".
+ * Los puntos de cada compra los sigue calculando el sistema; el cajero solo escribe el total.
+ */
+@Component({
+  selector: 'st-empresa-regla-puntos',
+  imports: [BotonVolver, Campo, Icono, TarjetaInfo, DineroPipe, PuntosPipe],
+  template: `
+    <div class="pantalla">
+      <header class="encabezado">
+        <st-boton-volver />
+        <h1 class="headline-medium" style="margin-top:16px">Regla de puntos</h1>
+        <p class="body-medium blanco-suave" style="margin-top:4px">Decide cuántos puntos gana tu cliente por lo que compra</p>
+      </header>
+
+      <form class="pila" (submit)="$event.preventDefault(); guardar()">
+        <p class="title-small">Elige una opción rápida</p>
+        <div class="chips">
+          @for (p of opciones; track p.etiqueta) {
+            <button
+              type="button"
+              class="chip"
+              [class.activo]="monto() === '' + p.monto && puntos() === '' + p.puntos"
+              (click)="monto.set('' + p.monto); puntos.set('' + p.puntos)"
+            >
+              {{ p.etiqueta }}
+            </button>
+          }
+        </div>
+
+        <p class="title-small" style="margin-top:4px">O ponla a tu medida</p>
+        <div class="fila gap-12">
+          <st-campo [(valor)]="monto" etiqueta="Por cada ($)" icono="carrito" modo="numeric" [soloNumeros]="true" />
+          <st-campo [(valor)]="puntos" etiqueta="Gana (puntos)" icono="estrella" modo="numeric" [soloNumeros]="true" />
+        </div>
+
+        <p class="title-small" style="margin-top:4px">Cuando los usan como descuento</p>
+        <st-campo [(valor)]="valor" etiqueta="Cada punto vale ($)" icono="recibo" modo="decimal" [soloMonto]="true" placeholder="1.00" />
+
+        @if (regla(); as r) {
+          <div class="tarjeta r16 p14">
+            <p class="body-medium"><strong>{{ texto(r) }}</strong></p>
+            @for (e of ejemplos; track e) {
+              <div class="fila" style="justify-content:space-between;margin-top:6px">
+                <span class="body-small secundario">Compra de {{ e | dinero }}</span>
+                <span class="body-small" style="font-weight:600">+{{ puntosDe(e, r) | puntos }} pts</span>
+              </div>
+            }
+            <p class="body-small secundario" style="margin-top:10px">
+              Compra mínima para ganar 1 punto: <strong>{{ minimo(r) | dinero }}</strong>.
+              Como descuento, {{ 100 | puntos }} puntos = <strong>{{ 100 * r.valorPunto | dinero }}</strong>: regresas el
+              <strong>{{ porcentaje(r) }}%</strong> de lo que vendes.
+              Para regresar cerca del 10% de lo que vendes, una recompensa de $50 debería costar
+              <strong>{{ sugerido(50, r) | puntos }} puntos</strong>.
+            </p>
+          </div>
+        }
+
+        @if (error(); as e) {
+          <p class="error-texto">{{ e }}</p>
+        }
+        <button type="submit" class="boton grande" [disabled]="!regla() || guardando() || !cambio()">
+          @if (guardando()) {
+            <span class="spinner chico"></span>
+          } @else {
+            <st-icono nombre="check" /> Guardar regla
+          }
+        </button>
+        <st-tarjeta-info>
+          El cambio aplica a las compras nuevas; los puntos que tus clientes ya ganaron no cambian. Si das más o menos puntos,
+          revisa cuántos puntos cuestan tus recompensas.
+        </st-tarjeta-info>
+      </form>
+    </div>
+  `,
+})
+export class EmpresaReglaPuntos {
+  private readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
+  private readonly router = inject(Router);
+  private readonly empresaActual = inject(EmpresaActual);
+  protected readonly monto = signal('');
+  protected readonly puntos = signal('');
+  protected readonly valor = signal('');
+  protected readonly error = signal<string | null>(null);
+  protected readonly guardando = signal(false);
+  protected readonly ejemplos = [100, 250, 500];
+  protected readonly opciones = [
+    { etiqueta: '1 punto por cada $1', monto: 1, puntos: 1 },
+    { etiqueta: '1 punto por cada $10', monto: 10, puntos: 1 },
+    { etiqueta: '1 punto por cada $100', monto: 100, puntos: 1 },
+    { etiqueta: '10 puntos por cada $100', monto: 100, puntos: 10 },
+  ];
+  /** Regla que se está escribiendo; null si algún dato no es válido. */
+  protected readonly regla = computed<ReglaPuntos | null>(() => {
+    const monto = Number(this.monto());
+    const puntos = Number(this.puntos());
+    const valorPunto = Number(this.valor());
+    return monto >= 1 && puntos >= 1 && valorPunto >= 0.01 ? { monto, puntos, valorPunto } : null;
+  });
+  protected readonly cambio = computed(() => {
+    const actual = this.empresaActual.regla();
+    const r = this.regla();
+    return !!r && (r.monto !== actual.monto || r.puntos !== actual.puntos || r.valorPunto !== actual.valorPunto);
+  });
+  protected readonly texto = textoRegla;
+  protected readonly puntosDe = (monto: number, r: ReglaPuntos) => puntosPorCompra(monto, r);
+  protected readonly minimo = (r: ReglaPuntos) => gastoParaPuntos(1, r);
+  protected readonly sugerido = puntosSugeridos;
+  /** Lo que regresa el negocio si los puntos se usan como descuento. */
+  protected readonly porcentaje = (r: ReglaPuntos) => Math.round(((r.puntos * r.valorPunto) / r.monto) * 1000) / 10;
+
+  constructor() {
+    this.empresaActual.cargar();
+    // Arranca con la regla actual del negocio en cuanto llega (una sola vez)
+    let listo = false;
+    effect(() => {
+      const empresa = this.empresaActual.empresa();
+      if (!empresa || listo) return;
+      listo = true;
+      this.monto.set(String(empresa.reglaPuntos.monto));
+      this.puntos.set(String(empresa.reglaPuntos.puntos));
+      this.valor.set(String(empresa.reglaPuntos.valorPunto ?? 1));
+    });
+  }
+
+  protected guardar() {
+    const r = this.regla();
+    if (!r) return this.error.set('Escribe el monto, los puntos (al menos 1) y el valor del punto (al menos $0.01)');
+    this.guardando.set(true);
+    this.error.set(null);
+    this.api.cambiarReglaPuntos(r.monto, r.puntos, r.valorPunto).subscribe({
+      next: (empresa) => {
+        this.empresaActual.empresa.set(empresa);
+        this.toast.mostrar(`Listo: ${textoRegla(r)}`);
+        this.router.navigateByUrl('/empresa', { replaceUrl: true });
+      },
+      error: (e) => {
+        this.error.set(mensajeDeError(e));
+        this.guardando.set(false);
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- Corte del día
+
+/**
+ * Corte del día para cuadrar con la caja del negocio: ventas con puntos, descuentos con puntos (lo que se
+ * restó en caja), recompensas entregadas y el detalle por folio. Se puede imprimir.
+ */
+@Component({
+  selector: 'st-empresa-corte',
+  imports: [BotonVolver, Icono, Cargando, EstadoVacio, FilaMovimiento, DineroPipe, PuntosPipe],
+  template: `
+    <div class="pantalla">
+      <header class="encabezado">
+        <st-boton-volver />
+        <h1 class="headline-medium" style="margin-top:16px">Corte del día</h1>
+        <p class="body-medium blanco-suave" style="margin-top:4px">Lo que pasó con los puntos para cuadrar tu caja</p>
+      </header>
+
+      <div class="fila gap-12 px-20" style="margin-top:16px">
+        <label class="crece">
+          <span class="label-medium secundario">Día</span>
+          <input
+            type="date"
+            class="campo-fecha"
+            [value]="fecha()"
+            [max]="hoy"
+            (change)="cambiarFecha($any($event.target).value)"
+            style="display:block;width:100%;margin-top:4px;padding:12px;border-radius:12px;border:1px solid var(--outline);background:var(--surface);color:var(--on-surface);font:inherit"
+          />
+        </label>
+        <button type="button" class="boton r12" style="align-self:flex-end" [disabled]="!corte()" (click)="imprimir()">
+          <st-icono nombre="imprimir" [tam]="18" /> Imprimir
+        </button>
+      </div>
+
+      @if (error(); as e) {
+        <st-estado-vacio icono="aviso" titulo="No se pudo cargar" [mensaje]="e" />
+      } @else if (corte(); as c) {
+        <div class="rejilla-2 px-20" style="margin-top:16px">
+          <div class="tarjeta r16 p14">
+            <p class="label-medium secundario">Ventas con puntos</p>
+            <p class="title-large">{{ c.ventas.monto | dinero }}</p>
+            <p class="body-small secundario">{{ c.ventas.cantidad }} · +{{ c.ventas.puntos | puntos }} pts dados</p>
+          </div>
+          <div class="tarjeta r16 p14">
+            <p class="label-medium secundario">Descuentos con puntos</p>
+            <p class="title-large coral">−{{ c.descuentos.monto | dinero }}</p>
+            <p class="body-small secundario">{{ c.descuentos.cantidad }} · {{ c.descuentos.puntos | puntos }} pts usados</p>
+          </div>
+          <div class="tarjeta r16 p14">
+            <p class="label-medium secundario">Recompensas entregadas</p>
+            <p class="title-large">{{ c.recompensas.cantidad }}</p>
+            <p class="body-small secundario">{{ c.recompensas.puntos | puntos }} pts usados</p>
+          </div>
+          <div class="tarjeta r16 p14">
+            <p class="label-medium secundario">Movimientos</p>
+            <p class="title-large">{{ c.movimientos.length }}</p>
+            <p class="body-small secundario">con folio para aclaraciones</p>
+          </div>
+        </div>
+        <p class="body-small secundario px-20" style="margin-top:10px">
+          Los descuentos con puntos ya se restaron del cobro en tu caja: súmalos como «descuento Starly» en tu corte.
+        </p>
+
+        <h2 class="titulo-seccion">Detalle</h2>
+        @for (m of c.movimientos; track m.id) {
+          <st-fila-movimiento [m]="m" [imprimible]="true" (imprimir)="imprimirTicket(m)" />
+        } @empty {
+          <st-estado-vacio icono="recibo" titulo="Sin movimientos" mensaje="Ese día no hubo compras ni canjes con puntos." />
+        }
+        <div class="espacio-20"></div>
+      } @else {
+        <st-cargando />
+      }
+    </div>
+  `,
+})
+export class EmpresaCorte {
+  private readonly api = inject(ApiService);
+  private readonly tickets = inject(TicketService);
+  private readonly empresaActual = inject(EmpresaActual);
+  protected readonly hoy = fechaLocal(new Date());
+  protected readonly fecha = signal(this.hoy);
+  protected readonly corte = signal<CorteDia | null>(null);
+  protected readonly error = signal<string | null>(null);
+
+  constructor() {
+    this.empresaActual.cargar();
+    this.cargar();
+  }
+
+  protected cambiarFecha(valor: string) {
+    if (!valor) return;
+    this.fecha.set(valor);
+    this.cargar();
+  }
+
+  private cargar() {
+    this.corte.set(null);
+    this.error.set(null);
+    this.api.corte(this.fecha()).subscribe({
+      next: (c) => this.corte.set(c),
+      error: (e) => this.error.set(mensajeDeError(e)),
+    });
+  }
+
+  protected imprimir() {
+    const c = this.corte();
+    if (c) this.tickets.imprimirCorte(c, this.empresaActual.empresa()?.nombre ?? '');
+  }
+
+  protected imprimirTicket(m: Movimiento) {
+    this.tickets.imprimir({
+      negocio: this.empresaActual.empresa()?.nombre ?? '',
+      folio: m.folio ?? '',
+      fecha: m.fecha,
+      cliente: m.titulo,
+      concepto: m.puntos > 0 ? 'Compra' : m.descripcion,
+      puntos: m.puntos,
+      monto: m.monto,
+    });
+  }
+}
+
+/** Date -> "2026-11-29" en la hora local del teléfono. */
+function fechaLocal(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }

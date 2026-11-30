@@ -83,3 +83,14 @@ export function gradienteEmpresa(color: string): string {
 export function generarPassword(): string {
   return `Starly${Math.floor(1000 + Math.random() * 9000)}`;
 }
+
+/** "5512345678" -> "55 1234 5678"; otros largos se muestran tal cual. */
+export function formatearTelefono(tel: string | null | undefined): string {
+  if (!tel) return '';
+  return tel.length === 10 ? `${tel.slice(0, 2)} ${tel.slice(2, 6)} ${tel.slice(6)}` : tel;
+}
+
+/** Minúsculas y sin acentos, para comparar nombres ("María" ~ "maria"). */
+export function sinAcentos(texto: string): string {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}

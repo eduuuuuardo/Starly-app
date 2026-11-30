@@ -5,12 +5,14 @@ import { ClienteCodigo, ClienteHistorial, ClienteInicio, ClienteNegocio, Cliente
 import { ActivarPagina, ContenedorRol, LoginPagina, NotificacionesPagina } from './paginas/comun';
 import {
   EmpresaClienteDetalle,
+  EmpresaCorte,
   EmpresaClienteNuevo,
   EmpresaClientes,
   EmpresaPanel,
   EmpresaPerfil,
   EmpresaRecompensaForm,
   EmpresaRecompensas,
+  EmpresaReglaPuntos,
   EmpresaVentas,
   PESTANAS_EMPRESA,
 } from './paginas/empresa';
@@ -48,6 +50,8 @@ export const routes: Routes = [
       { path: 'clientes', component: EmpresaClientes, title: 'Clientes · Starly' },
       { path: 'clientes/nuevo', component: EmpresaClienteNuevo, title: 'Registrar cliente · Starly' },
       { path: 'clientes/:id', component: EmpresaClienteDetalle, title: 'Cliente · Starly' },
+      { path: 'puntos', component: EmpresaReglaPuntos, title: 'Regla de puntos · Starly' },
+      { path: 'corte', component: EmpresaCorte, title: 'Corte del día · Starly' },
       { path: 'perfil', component: EmpresaPerfil, title: 'Perfil · Starly' },
       { path: 'notificaciones', component: NotificacionesPagina, title: 'Notificaciones · Starly' },
     ],

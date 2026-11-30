@@ -1,21 +1,33 @@
 /** Camino del CLIENTE (ClienteApp.kt / ClientePantallas.kt): consulta sus puntos y canjea recompensas. */
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, forkJoin, of, switchMap, timer } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { mensajeDeError } from '../core/auth';
-import { gradienteEmpresa } from '../core/formato';
-import { CodigoCanjeCliente, Empresa, MESES_VIGENCIA_PUNTOS, Membresia, Movimiento, PuntosEnEmpresa, Recompensa } from '../core/modelos';
+import { formatearDinero, gradienteEmpresa, formatearTelefono } from '../core/formato';
+import {
+  CodigoCanjeCliente,
+  Empresa,
+  MESES_VIGENCIA_PUNTOS,
+  Membresia,
+  Movimiento,
+  PuntosEnEmpresa,
+  REGLA_PREDETERMINADA,
+  Recompensa,
+  descuentoConPuntos,
+} from '../core/modelos';
 import { SesionService } from '../core/sesion.service';
 import { ToastService } from '../core/toast.service';
 import {
   Avatar,
   AvisoVencimiento,
   BotonVolver,
+  Campo,
   Cargando,
   CodigoQr,
   Dialogo,
+  DineroPipe,
   EstadoVacio,
   FilaMovimiento,
   Icono,
@@ -36,12 +48,12 @@ export const PESTANAS_CLIENTE: ItemNavegacion[] = [
 // ---------------------------------------------------------------- Código de canje en caja
 
 /**
- * Códigos de 6 dígitos que un negocio pidió para canjear en caja. Se consultan cada pocos segundos
- * mientras la pantalla está abierta; si no hay códigos no muestra nada.
+ * Códigos de 6 dígitos que el cliente generó para canjear en caja (recompensa o descuento). Se consultan
+ * cada pocos segundos mientras la pantalla está abierta (desaparecen al usarse); si no hay, no muestra nada.
  *
  * - modo "codigo" (detalle del negocio): muestra el número, solo de ese negocio.
  * - modo "aviso" (Inicio): NO muestra el número —cualquiera que agarre el teléfono lo vería—,
- *   solo avisa qué negocio lo pidió y lleva a su pantalla.
+ *   solo avisa en qué negocio tiene un código activo y lleva a su pantalla.
  */
 @Component({
   selector: 'st-codigos-canje',
@@ -61,7 +73,7 @@ export const PESTANAS_CLIENTE: ItemNavegacion[] = [
                 <st-icono nombre="regalo" [tam]="22" />
               </span>
               <p class="title-small crece">
-                {{ lista.length === 1 ? lista[0].negocio + ' te pidió un código' : lista.length + ' negocios te pidieron un código' }}
+                {{ lista.length === 1 ? 'Tienes un código activo en ' + lista[0].negocio : 'Tienes códigos activos en ' + lista.length + ' negocios' }}
               </p>
             </div>
             @for (c of lista; track c.id) {
@@ -74,7 +86,7 @@ export const PESTANAS_CLIENTE: ItemNavegacion[] = [
                   @if (lista.length > 1) {
                     <strong>{{ c.negocio }}</strong> ·
                   }
-                  {{ c.recompensa }} · <span style="white-space:nowrap">vence en {{ restante(c.expiraEn) }}</span>
+                  {{ c.concepto }} · <span style="white-space:nowrap">vence en {{ restante(c.expiraEn) }}</span>
                 </span>
                 <span class="label-large primario" style="white-space:nowrap">Ver código</span>
               </a>
@@ -86,11 +98,12 @@ export const PESTANAS_CLIENTE: ItemNavegacion[] = [
       @for (c of visibles(); track c.id) {
         <div class="tarjeta r20 e4 p16 col" style="margin:16px 20px 0;width:auto;border:2px solid var(--ambar)">
           <p class="label-large fila gap-8"><st-icono nombre="regalo" [tam]="18" style="color:var(--ambar)" /> Código para canjear en caja</p>
-          <p class="body-medium" style="margin-top:6px">{{ c.recompensa }} ({{ c.puntos | puntos }} pts)</p>
+          <p class="body-medium" style="margin-top:6px">{{ c.concepto }} ({{ c.puntos | puntos }} pts)</p>
           <p class="display-small centrado" style="letter-spacing:8px;margin:12px 0 4px">{{ c.codigo }}</p>
           <p class="body-small secundario centrado">
             Díctaselo al cajero. <span style="white-space:nowrap">Vence en {{ restante(c.expiraEn) }}.</span>
           </p>
+          <button type="button" class="boton texto" style="align-self:center;margin-top:4px" (click)="cancelar(c)">Cancelar código</button>
         </div>
       }
     }
@@ -107,6 +120,17 @@ export class CodigosCanje {
     return id == null ? this.codigos() : this.codigos().filter((c) => c.empresaId === id);
   });
   private readonly ahora = signal(Date.now());
+
+  /** Agrega un código recién generado sin esperar a la siguiente consulta. */
+  agregar(c: CodigoCanjeCliente) {
+    this.ahora.set(Date.now());
+    this.codigos.set([c, ...this.codigos().filter((x) => x.empresaId !== c.empresaId)]);
+  }
+
+  protected cancelar(c: CodigoCanjeCliente) {
+    this.codigos.set(this.codigos().filter((x) => x.id !== c.id));
+    this.api.cancelarMiCodigo(c.id).subscribe({ error: () => undefined });
+  }
 
   constructor() {
     // Consulta al abrir y luego cada 4 s; se detiene sola al salir de la pantalla.
@@ -250,7 +274,7 @@ interface DetalleNegocio {
 
 @Component({
   selector: 'st-cliente-negocio',
-  imports: [BotonVolver, PuntosPipe, AvisoVencimiento, EstadoVacio, Cargando, IconoRecompensa, Dialogo, CodigosCanje],
+  imports: [BotonVolver, PuntosPipe, AvisoVencimiento, EstadoVacio, Cargando, IconoRecompensa, CodigosCanje, Campo, Icono, DineroPipe],
   template: `
     @if (detalle(); as d) {
       <div class="pantalla">
@@ -268,7 +292,36 @@ interface DetalleNegocio {
             Los puntos vencen {{ meses }} meses después de ganarlos. ¡Úsalos antes!
           </p>
         </header>
-        <st-codigos-canje [empresaId]="d.empresa.id" />
+        <st-codigos-canje #codigos [empresaId]="d.empresa.id" />
+
+        <!-- Tus puntos son como dinero: tú eliges cómo usarlos y generas el código para la caja -->
+        <h2 class="titulo-seccion">Usar mis puntos</h2>
+        <div class="px-20">
+          <p class="body-medium secundario">
+            Equivalen a <strong>{{ saldoEnDinero() | dinero }}</strong>. Elige una recompensa o un descuento, genera tu código y díctaselo al cajero.
+          </p>
+          <div class="tarjeta r20 e1 p16 col gap-12" style="margin-top:12px">
+            <p class="title-small fila gap-8"><st-icono nombre="recibo" [tam]="20" /> Descuento en tu cuenta</p>
+            <st-campo [(valor)]="montoDescuento" etiqueta="¿Cuánto quieres descontar? ($)" modo="decimal" [soloMonto]="true" placeholder="0.00" />
+            <button type="button" class="boton texto" style="align-self:flex-start;margin-top:-6px" [disabled]="saldoEnDinero() <= 0" (click)="usarTodo()">
+              Usar todo ({{ saldoEnDinero() | dinero }})
+            </button>
+            @if (descuento()[0] > 0) {
+              <p class="body-small secundario">
+                Descuento de <strong>{{ descuento()[1] | dinero }}</strong> · usa {{ descuento()[0] | puntos }} puntos
+                @if (descuento()[1] < montoDescuentoNumero()) {
+                  (se ajusta al valor de tus puntos)
+                }
+              </p>
+            }
+            @if (errorDescuento(); as e) {
+              <p class="error-texto">{{ e }}</p>
+            }
+            <button type="button" class="boton mediano" [disabled]="descuento()[0] <= 0 || !!errorDescuento() || generando()" (click)="generarDescuento()">
+              Generar código
+            </button>
+          </div>
+        </div>
 
         <h2 class="titulo-seccion">Recompensas</h2>
         @for (r of d.recompensas; track r.id) {
@@ -283,7 +336,7 @@ interface DetalleNegocio {
                 <p class="label-large primario" style="margin-top:6px">{{ r.puntos | puntos }} pts</p>
               </div>
               @if (d.puntos.puntos >= r.puntos) {
-                <button type="button" class="boton r12 compacto" (click)="aCanjear.set(r)">Cómo canjear</button>
+                <button type="button" class="boton r12 compacto" [disabled]="generando()" (click)="generarRecompensa(r)">Generar código</button>
               } @else {
                 <p class="label-medium secundario centrado">Faltan<br />{{ r.puntos - d.puntos.puntos | puntos }}</p>
               }
@@ -294,23 +347,9 @@ interface DetalleNegocio {
         }
       </div>
 
-      <!-- El canje se hace en caja: así el negocio confirma que el cliente está ahí y entrega la recompensa -->
-      <st-dialogo [abierto]="aCanjear() !== null" titulo="Canjéala en caja" [centrado]="true" (cerrar)="aCanjear.set(null)">
-        @if (aCanjear(); as r) {
-          <div icono style="display:flex;justify-content:center;margin-bottom:16px"><st-icono-recompensa [tipo]="r.tipo" /></div>
-        }
-        @if (aCanjear(); as r) {
-          <p class="centrado"><strong>{{ r.nombre }}</strong> · {{ r.puntos | puntos }} pts</p>
-          <ol class="body-medium" style="margin:12px 0 0;padding-left:20px;display:grid;gap:6px">
-            <li>Pide en caja «{{ r.nombre }}».</li>
-            <li>Te aparecerá aquí un código de 6 dígitos.</li>
-            <li>Díctaselo al cajero y listo: se descuentan tus puntos.</li>
-          </ol>
-        }
-        <ng-container acciones>
-          <button type="button" class="boton r12" (click)="aCanjear.set(null)">Entendido</button>
-        </ng-container>
-      </st-dialogo>
+      @if (errorCodigo(); as e) {
+        <p class="error-texto px-20" role="alert">{{ e }}</p>
+      }
     } @else if (error(); as e) {
       <div class="pantalla">
         <header class="encabezado"><st-boton-volver /></header>
@@ -327,12 +366,56 @@ export class ClienteNegocio {
   private readonly api = inject(ApiService);
   protected readonly detalle = signal<DetalleNegocio | null>(null);
   protected readonly error = signal<string | null>(null);
-  protected readonly aCanjear = signal<Recompensa | null>(null);
+  private readonly toast = inject(ToastService);
+  private readonly codigos = viewChild<CodigosCanje>('codigos');
+  protected readonly generando = signal(false);
+  protected readonly errorCodigo = signal<string | null>(null);
+  protected readonly montoDescuento = signal('');
+  protected readonly montoDescuentoNumero = computed(() => Number(this.montoDescuento()) || 0);
+  private readonly regla = computed(() => this.detalle()?.empresa.reglaPuntos ?? REGLA_PREDETERMINADA);
+  private readonly saldo = computed(() => this.detalle()?.puntos.puntos ?? 0);
+  protected readonly saldoEnDinero = computed(() => descuentoConPuntos(this.saldo() * this.regla().valorPunto, this.regla())[1]);
+  /** [puntos, descuento real] */
+  protected readonly descuento = computed(() => descuentoConPuntos(this.montoDescuentoNumero(), this.regla()));
+  protected readonly errorDescuento = computed(() =>
+    this.descuento()[0] > this.saldo() ? `Te alcanza para un descuento de hasta ${formatearDinero(this.saldoEnDinero())}` : null,
+  );
   protected readonly gradiente = gradienteEmpresa;
   protected readonly meses = MESES_VIGENCIA_PUNTOS;
 
   ngOnInit() {
     this.cargar();
+  }
+
+  protected usarTodo() {
+    this.montoDescuento.set(this.saldoEnDinero().toFixed(2));
+  }
+
+  protected generarRecompensa(r: Recompensa) {
+    this.generar({ recompensaId: r.id });
+  }
+
+  protected generarDescuento() {
+    this.generar({ descuento: this.descuento()[1] });
+  }
+
+  private generar(que: { recompensaId: number } | { descuento: number }) {
+    this.generando.set(true);
+    this.errorCodigo.set(null);
+    this.api.generarCodigoCanje(Number(this.id()), que).subscribe({
+      next: (c) => {
+        this.generando.set(false);
+        this.montoDescuento.set('');
+        this.codigos()?.agregar(c);
+        this.toast.mostrar('Código listo: díctaselo al cajero');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      },
+      error: (e) => {
+        this.generando.set(false);
+        this.errorCodigo.set(mensajeDeError(e));
+        this.toast.mostrar(mensajeDeError(e));
+      },
+    });
   }
 
   private cargar() {
@@ -371,7 +454,7 @@ export class ClienteNegocio {
       </div>
       <div class="fila gap-10" style="margin:20px 36px 0">
         <st-icono nombre="info" class="primario" />
-        <p class="body-small secundario">Muéstralo en caja al pagar: el negocio busca tu código o tu correo para darte los puntos de tu compra.</p>
+        <p class="body-small secundario">Muéstralo en caja al pagar: el negocio te busca por tu código, nombre o teléfono para darte los puntos de tu compra.</p>
       </div>
     </div>
   `,
@@ -425,12 +508,14 @@ export class ClienteHistorial {
 @Component({
   selector: 'st-cliente-perfil',
   imports: [Perfil],
-  template: `<st-perfil [nombre]="u.nombre" [email]="u.email" etiqueta="Cliente" [datos]="datos" />`,
+  template: `<st-perfil [nombre]="u.nombre" [email]="u.email ?? formatearTelefono(u.telefono)" etiqueta="Cliente" [datos]="datos" />`,
 })
 export class ClientePerfil {
   protected readonly u = inject(SesionService).usuario()!;
+  protected readonly formatearTelefono = formatearTelefono;
   protected readonly datos: [string, string][] = [
-    ['Correo', this.u.email],
+    ['Teléfono', formatearTelefono(this.u.telefono) || '—'],
+    ...(this.u.email ? [['Correo', this.u.email] as [string, string]] : []),
     ['Tipo de cuenta', 'Cliente'],
     ['Mi código', this.u.codigo ?? '—'],
   ];

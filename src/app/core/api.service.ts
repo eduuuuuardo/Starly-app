@@ -4,6 +4,8 @@ import { environment } from '../../environments/environment';
 import {
   ClienteEmpresa,
   CodigoCanjeCliente,
+  CorteDia,
+  ResumenCanje,
   Empresa,
   EmpresaAdmin,
   EstadisticasAdmin,
@@ -35,11 +37,12 @@ export class ApiService {
   private readonly url = environment.apiUrl;
 
   // ----- Cuenta -----
-  login(email: string, password: string) {
-    return this.http.post<RespuestaLogin>(`${this.url}/auth/login`, { email, password });
+  /** usuario = teléfono o correo. */
+  login(usuario: string, password: string) {
+    return this.http.post<RespuestaLogin>(`${this.url}/auth/login`, { usuario, password });
   }
-  activar(email: string, password: string) {
-    return this.http.post<RespuestaLogin>(`${this.url}/auth/activar`, { email, password });
+  activar(telefono: string, password: string) {
+    return this.http.post<RespuestaLogin>(`${this.url}/auth/activar`, { telefono, password });
   }
   me() {
     return this.http.get<Usuario>(`${this.url}/auth/me`);
@@ -87,6 +90,13 @@ export class ApiService {
     return this.http.post<{ puntosRestantes: number }>(`${this.url}/cliente/canjes`, { recompensaId });
   }
   /** Códigos que un negocio pidió para canjear en caja (el cliente se los dicta al cajero). */
+  /** El cliente elige qué usar (recompensa o descuento) y genera el código que le dicta al cajero. */
+  generarCodigoCanje(empresaId: number, que: QueCanjea) {
+    return this.http.post<CodigoCanjeCliente>(`${this.url}/cliente/codigos-canje`, { empresaId, ...cuerpoCanje(que) });
+  }
+  cancelarMiCodigo(id: number) {
+    return this.http.delete<{ anulados: number }>(`${this.url}/cliente/codigos-canje/${id}`);
+  }
   codigosCanje() {
     return this.http.get<CodigoCanjeCliente[]>(`${this.url}/cliente/codigos-canje`);
   }
@@ -119,11 +129,15 @@ export class ApiService {
   eliminarRecompensa(id: number) {
     return this.http.delete<{ message: string }>(`${this.url}/empresa/recompensas/${id}`);
   }
+  /** "Por cada $monto de compra, el cliente gana puntos"; devuelve la empresa actualizada. */
+  cambiarReglaPuntos(monto: number, puntos: number, valorPunto: number) {
+    return this.http.put<Empresa>(`${this.url}/empresa/regla-puntos`, { monto, puntos, valorPunto });
+  }
   clientesEmpresa() {
     return this.http.get<ClienteEmpresa[]>(`${this.url}/empresa/clientes`);
   }
-  registrarCliente(nombre: string, email: string) {
-    return this.http.post<ResultadoRegistro>(`${this.url}/empresa/clientes`, { nombre, email });
+  registrarCliente(nombre: string, telefono: string) {
+    return this.http.post<ResultadoRegistro>(`${this.url}/empresa/clientes`, { nombre, telefono });
   }
   clienteEmpresa(id: number) {
     return this.http.get<ClienteEmpresa>(`${this.url}/empresa/clientes/${id}`);
@@ -132,33 +146,35 @@ export class ApiService {
     return this.http.get<Movimiento[]>(`${this.url}/empresa/clientes/${id}/movimientos`);
   }
   /**
-   * Canje en caja: Starly genera un código que aparece en la app del cliente (APP) o llega a su
-   * correo (CORREO); el cliente se lo dicta al negocio.
+   * Canje en caja: Starly genera un código que aparece en la app del cliente (APP); el cliente se lo
+   * dicta al negocio. (CORREO solo existe para registros antiguos con correo.)
    */
-  solicitarCodigoCanje(clienteId: number, recompensaId: number, via: ViaCodigo) {
-    return this.http.post<{ via: ViaCodigo; enviadoA: string | null; minutos: number }>(
-      `${this.url}/empresa/clientes/${clienteId}/canjes/codigo`,
-      { recompensaId, via },
+  /** Código escrito directo en Ventas: de quién es y qué autoriza (sin buscar antes al cliente). */
+  verificarCodigoEnCaja(codigo: string) {
+    return this.http.post<ResumenCanje & { clienteId: number; cliente: string }>(`${this.url}/empresa/canjes/verificar`, { codigo });
+  }
+  /** fecha = "YYYY-MM-DD" */
+  corte(fecha: string) {
+    return this.http.get<CorteDia>(`${this.url}/empresa/corte`, { params: { fecha } });
+  }
+  /** La caja revisa qué autoriza el código que le dicta el cliente (no lo usa todavía). */
+  verificarCanje(clienteId: number, codigo: string) {
+    return this.http.post<ResumenCanje>(`${this.url}/empresa/clientes/${clienteId}/canjes/verificar`, { codigo });
+  }
+  /** Confirma el canje: puntos y monto salen del código que generó el cliente. */
+  confirmarCanje(clienteId: number, codigo: string) {
+    return this.http.post<ResumenCanje & { puntosRestantes: number; folio: string; fecha: string; message: string }>(
+      `${this.url}/empresa/clientes/${clienteId}/canjes`,
+      { codigo },
     );
   }
-  /** El cajero canceló: el código pendiente se anula y desaparece de la app del cliente (no toca puntos). */
-  cancelarCodigoCanje(clienteId: number) {
-    return this.http.delete<{ anulados: number; message: string }>(`${this.url}/empresa/clientes/${clienteId}/canjes/codigo`);
-  }
-  confirmarCanje(clienteId: number, recompensaId: number, codigo: string) {
-    return this.http.post<{ puntosRestantes: number; folio: string; fecha: string; message: string }>(`${this.url}/empresa/clientes/${clienteId}/canjes`, {
-      recompensaId,
-      codigo,
-    });
-  }
   /** El backend calcula los puntos a partir del monto; el negocio no los elige. */
-  /** ticket = folio del ticket de la caja del restaurante (opcional; no se puede repetir en el negocio). */
-  registrarCompra(clienteId: number, monto: number, concepto: string, ticket: string) {
-    return this.http.post<{ puntos: number; message: string }>(`${this.url}/empresa/clientes/${clienteId}/compras`, {
-      monto,
-      concepto,
-      ticket,
-    });
+  /** El cajero solo manda el total; concepto y folio (VT-000123) los pone el sistema. */
+  registrarCompra(clienteId: number, monto: number) {
+    return this.http.post<{ puntos: number; folio: string | null; message: string }>(
+      `${this.url}/empresa/clientes/${clienteId}/compras`,
+      { monto },
+    );
   }
 
   // ----- Administrador -----
@@ -186,4 +202,11 @@ export class ApiService {
   cambiarSuspension(empresaId: number, suspendida: boolean) {
     return this.http.patch<{ message: string }>(`${this.url}/admin/empresas/${empresaId}`, { suspendida });
   }
+}
+
+/** Lo que el cliente decide usar: una recompensa o sus puntos como descuento en dinero. */
+export type QueCanjea = { recompensaId: number } | { descuento: number };
+
+function cuerpoCanje(que: QueCanjea) {
+  return 'recompensaId' in que ? { recompensaId: que.recompensaId } : { descuento: que.descuento };
 }
