@@ -1,5 +1,5 @@
 import { Injectable, computed, signal } from '@angular/core';
-import { Rol, Usuario } from './modelos';
+import { Rol, Usuario, Permiso } from './modelos';
 
 const CLAVE_TOKEN = 'starly.token';
 const CLAVE_USUARIO = 'starly.usuario';
@@ -19,6 +19,13 @@ export class SesionService {
   private readonly _usuario = signal<Usuario | null>(leerUsuario());
   readonly usuario = this._usuario.asReadonly();
   readonly activa = computed(() => this._usuario() !== null && this.token !== null);
+
+  /** El dueño puede todo; el cajero, solo lo que el dueño le dio. */
+  puede(permiso: Permiso): boolean {
+    const u = this._usuario();
+    if (!u) return false;
+    return u.rol === 'EMPRESA' || (u.rol === 'CAJERO' && (u.permisos ?? []).includes(permiso));
+  }
 
   get token(): string | null {
     return localStorage.getItem(CLAVE_TOKEN);

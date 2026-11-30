@@ -21,7 +21,12 @@ export interface Usuario {
   codigo: string | null;
   /** Nombre de usuario (cajeros). */
   usuario?: string | null;
+  /** Permisos del usuario de un negocio (el dueño los tiene todos; al cajero se los da el dueño). */
+  permisos?: Permiso[];
 }
+
+/** Permisos que el dueño le puede dar a un cajero además de atender la caja (User::PERMISOS en Laravel). */
+export type Permiso = 'CORTE_TODOS' | 'ANULAR' | 'RECOMPENSAS' | 'REGLA_PUNTOS' | 'ESTADISTICAS' | 'BITACORA' | 'USUARIOS';
 
 export interface RespuestaLogin {
   token: string;
@@ -166,6 +171,7 @@ export interface UsuarioEmpresa {
   email: string | null;
   rol: 'EMPRESA' | 'CAJERO';
   activo: boolean;
+  permisos: Permiso[];
 }
 
 export interface ListaUsuariosEmpresa {
@@ -173,6 +179,7 @@ export interface ListaUsuariosEmpresa {
   cajerosActivos: number;
   limiteCajeros: number;
   plan: string;
+  permisosDisponibles: { id: Permiso; descripcion: string }[];
 }
 
 export interface RegistroBitacora {

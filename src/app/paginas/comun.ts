@@ -41,8 +41,11 @@ export class ContenedorRol {
   readonly items = input.required<ItemNavegacion[]>();
   /** Pestañas para el cajero (si la ruta las define). */
   readonly itemsCajero = input<ItemNavegacion[] | null>(null);
-  private readonly rol = inject(SesionService).usuario()?.rol;
-  protected readonly pestanas = computed(() => (this.rol === 'CAJERO' && this.itemsCajero()) || this.items());
+  private readonly sesion = inject(SesionService);
+  private readonly rol = this.sesion.usuario()?.rol;
+  protected readonly pestanas = computed(() =>
+    ((this.rol === 'CAJERO' && this.itemsCajero()) || this.items()).filter((i) => !i.permiso || this.sesion.puede(i.permiso)),
+  );
   private readonly router = inject(Router);
   private readonly url = toSignal(
     this.router.events.pipe(

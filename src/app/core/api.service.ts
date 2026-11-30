@@ -6,6 +6,7 @@ import {
   CodigoCanjeCliente,
   CorteDia,
   ListaUsuariosEmpresa,
+  Permiso,
   PaginaBitacora,
   UsuarioEmpresa,
   ResumenCanje,
@@ -173,7 +174,7 @@ export class ApiService {
   crearCajero(nombre: string, usuario: string, password: string) {
     return this.http.post<UsuarioEmpresa>(`${this.url}/empresa/usuarios`, { nombre, usuario, password });
   }
-  editarCajero(id: number, cambios: { nombre?: string; password?: string; activo?: boolean }) {
+  editarCajero(id: number, cambios: { nombre?: string; password?: string; activo?: boolean; permisos?: Permiso[] }) {
     return this.http.put<UsuarioEmpresa>(`${this.url}/empresa/usuarios/${id}`, cambios);
   }
   /** Filtros vacíos se omiten. */

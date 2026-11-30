@@ -20,7 +20,7 @@ import {
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import QRCode from 'qrcode';
 import { formatearDinero, formatearFecha, formatearFechaHora, formatearPuntos } from '../core/formato';
-import { Movimiento, TipoRecompensa, Vencimiento } from '../core/modelos';
+import { Movimiento, TipoRecompensa, Vencimiento, Permiso } from '../core/modelos';
 import { ICONOS, NombreIcono } from './iconos';
 
 // ---------------------------------------------------------------- Pipes de formato
@@ -441,6 +441,8 @@ export interface ItemNavegacion {
   ruta: string;
   etiqueta: string;
   icono: NombreIcono;
+  /** Solo se muestra si el usuario tiene este permiso. */
+  permiso?: Permiso;
 }
 
 @Component({

@@ -2,7 +2,7 @@ import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
-import { Rol } from './modelos';
+import { Rol, Permiso } from './modelos';
 import { SesionService } from './sesion.service';
 import { ToastService } from './toast.service';
 
@@ -56,8 +56,13 @@ export function rolGuard(...roles: Rol[]): CanActivateFn {
   };
 }
 
-/** Pantallas del negocio que solo ve el dueño (recompensas, regla, estadísticas, usuarios, bitácora). */
-export const soloDuenoGuard: CanActivateFn = (ruta, estado) => rolGuard('EMPRESA')(ruta, estado);
+/** Pantallas del negocio que requieren un permiso (el dueño los tiene todos; al cajero se los da el dueño). */
+export function permisoGuard(permiso: Permiso): CanActivateFn {
+  return () => {
+    const sesion = inject(SesionService);
+    return sesion.puede(permiso) ? true : inject(Router).parseUrl(sesion.inicio());
+  };
+}
 
 /** Login y activación: si ya hay sesión, ir directo al inicio del usuario. */
 export const sinSesionGuard: CanActivateFn = () => {
