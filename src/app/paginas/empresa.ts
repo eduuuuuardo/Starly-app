@@ -97,6 +97,9 @@ export class EmpresaActual {
 
 /** Cómo se ve cada permiso en la app (mismos ids que User::PERMISOS en Laravel). */
 const TEXTO_PERMISOS: Record<Permiso, { texto: string; ruta: string | null }> = {
+  VENTAS: { texto: 'Registrar ventas', ruta: '/empresa/ventas' },
+  CANJES: { texto: 'Canjear puntos con el código del cliente', ruta: '/empresa/ventas' },
+  CLIENTES_REGISTRAR: { texto: 'Registrar clientes nuevos', ruta: '/empresa/clientes/nuevo' },
   CORTE_TODOS: { texto: 'Ver el corte de todos', ruta: '/empresa/corte' },
   ANULAR: { texto: 'Anular compras, canjes y descuentos (desde la ficha del cliente)', ruta: null },
   RECOMPENSAS: { texto: 'Administrar recompensas', ruta: '/empresa/recompensas' },
@@ -261,7 +264,7 @@ export class EmpresaPanel {
   protected readonly puedeReglas = this.sesionPanel.puede('REGLA_PUNTOS');
   protected readonly acciones = (
     [
-      { titulo: 'Registrar cliente', subtitulo: 'Nombre y teléfono', icono: 'agregar', color: 'var(--violeta)', ruta: '/empresa/clientes/nuevo' },
+      { titulo: 'Registrar cliente', subtitulo: 'Nombre y teléfono', icono: 'agregar', color: 'var(--violeta)', ruta: '/empresa/clientes/nuevo', permiso: 'CLIENTES_REGISTRAR' },
       { titulo: 'Nueva recompensa', subtitulo: 'Para canje', icono: 'estrella', color: 'var(--coral)', ruta: '/empresa/recompensas/nueva', permiso: 'RECOMPENSAS' },
       { titulo: 'Corte del día', subtitulo: 'Ventas y descuentos', icono: 'recibo', color: 'var(--verde)', ruta: '/empresa/corte' },
       { titulo: 'Ventas', subtitulo: 'Cobrar o canjear', icono: 'carrito', color: 'var(--primary)', ruta: '/empresa/ventas' },
@@ -325,7 +328,7 @@ export class EmpresaPanel {
           />
         </div>
 
-        @if (esCodigoCanje()) {
+        @if (esCodigoCanje() && puedeCanjear) {
           <div class="tarjeta r16 p14 fila gap-12" style="margin-top:12px;border:2px solid var(--ambar)">
             <st-icono nombre="regalo" />
             <div class="crece">
@@ -357,9 +360,11 @@ export class EmpresaPanel {
                 </button>
               } @empty {
                 <p class="body-small secundario">No encontramos «{{ codigo().trim() }}» entre tus clientes.</p>
-                <a class="boton texto" routerLink="/empresa/clientes/nuevo">
-                  <st-icono nombre="agregar" [tam]="18" /> Registrarlo como cliente nuevo
-                </a>
+                @if (puedeRegistrar) {
+                  <a class="boton texto" routerLink="/empresa/clientes/nuevo">
+                    <st-icono nombre="agregar" [tam]="18" /> Registrarlo como cliente nuevo
+                  </a>
+                }
               }
               @if (totalCoincidencias() > coincidencias().length) {
                 <p class="body-small secundario centrado">
@@ -373,10 +378,12 @@ export class EmpresaPanel {
         @if (error(); as e) {
           <p class="error-texto" style="margin-top:8px">{{ e }}</p>
         }
-        <div class="fila" style="justify-content:center;margin-top:10px;flex-wrap:wrap">
-          <span class="body-small secundario">¿Es su primera visita?</span>
-          <a class="boton texto" routerLink="/empresa/clientes/nuevo">Registrar cliente</a>
-        </div>
+        @if (puedeRegistrar) {
+          <div class="fila" style="justify-content:center;margin-top:10px;flex-wrap:wrap">
+            <span class="body-small secundario">¿Es su primera visita?</span>
+            <a class="boton texto" routerLink="/empresa/clientes/nuevo">Registrar cliente</a>
+          </div>
+        }
       </form>
 
       <div class="fila px-20" style="justify-content:space-between;align-items:center">
@@ -407,6 +414,8 @@ export class EmpresaPanel {
 export class EmpresaVentas {
   private readonly api = inject(ApiService);
   private readonly router = inject(Router);
+  protected readonly puedeRegistrar = inject(SesionService).puede('CLIENTES_REGISTRAR');
+  protected readonly puedeCanjear = inject(SesionService).puede('CANJES');
   private readonly tickets = inject(TicketService);
   private readonly empresaActual = inject(EmpresaActual);
   protected readonly codigo = signal('');
@@ -874,7 +883,9 @@ export class EmpresaRecompensaForm {
         <st-cargando />
       }
     </div>
-    <a class="fab" routerLink="/empresa/clientes/nuevo"><st-icono nombre="agregar" /> Registrar</a>
+    @if (puedeRegistrar) {
+      <a class="fab" routerLink="/empresa/clientes/nuevo"><st-icono nombre="agregar" /> Registrar</a>
+    }
   `,
 })
 export class EmpresaClientes {
@@ -882,6 +893,7 @@ export class EmpresaClientes {
   private readonly toast = inject(ToastService);
   protected readonly plan = inject(EmpresaActual).plan;
   protected readonly esDueno = inject(SesionService).puede('EXPORTAR_CLIENTES');
+  protected readonly puedeRegistrar = inject(SesionService).puede('CLIENTES_REGISTRAR');
   protected readonly exportando = signal(false);
   protected readonly clientes = signal<ClienteEmpresa[] | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -1045,6 +1057,7 @@ export class EmpresaClienteNuevo {
           </div>
         }
 
+        @if (puedeVender) {
         <!-- Lo más frecuente en caja va primero: dar los puntos de la compra -->
         <h2 class="titulo-seccion">Registrar compra</h2>
         <form class="col gap-12 px-20" (submit)="$event.preventDefault(); revisarCompra()">
@@ -1079,6 +1092,9 @@ export class EmpresaClienteNuevo {
           </p>
         </form>
 
+        }
+
+        @if (puedeCanjear) {
         <!-- El cliente genera el código en su app (recompensa o descuento) y se lo dicta al cajero -->
         <h2 class="titulo-seccion">Canjear puntos</h2>
         <form class="col gap-12 px-20" (submit)="$event.preventDefault(); verificarCodigo()">
@@ -1108,6 +1124,7 @@ export class EmpresaClienteNuevo {
             </p>
           }
         </form>
+        }
         <div class="espacio-8"></div>
 
         @if (faltantes().length) {
@@ -1267,6 +1284,8 @@ export class EmpresaClienteDetalle {
   protected readonly sesionUsuario = inject(SesionService).usuario();
   protected readonly esDueno = inject(SesionService).puede('ANULAR');
   protected readonly soyDueno = this.sesionUsuario?.rol === 'EMPRESA';
+  protected readonly puedeVender = inject(SesionService).puede('VENTAS');
+  protected readonly puedeCanjear = inject(SesionService).puede('CANJES');
   protected readonly aAnular = signal<Movimiento | null>(null);
   protected readonly motivoAnular = signal('');
   protected readonly errorAnular = signal<string | null>(null);
@@ -1495,7 +1514,7 @@ export class EmpresaClienteDetalle {
       } @else {
         <h2 class="titulo-seccion">Lo que puedes hacer</h2>
         <div class="col gap-8 px-20">
-          <p class="body-medium">✓ Atender la caja: clientes, compras, canjes y tu corte</p>
+          <p class="body-medium">✓ Buscar clientes y ver tu corte del día</p>
           @for (p of misPermisos; track p.id) {
             @if (p.ruta) {
               <a class="tarjeta r16 p14 fila gap-12" [routerLink]="p.ruta">
@@ -1888,7 +1907,7 @@ function fechaLocal(d: Date): string {
                 </p>
                 @if (u.rol === 'CAJERO') {
                   <p class="label-small primario elipsis">
-                    {{ u.permisos.length ? u.permisos.length + (u.permisos.length === 1 ? ' permiso extra' : ' permisos extra') : 'Solo caja' }}
+                    {{ nombrePerfil(u.permisos) }}
                   </p>
                 }
               </div>
@@ -1908,9 +1927,8 @@ function fechaLocal(d: Date): string {
         }
         <div class="px-20" style="margin-top:12px">
           <st-tarjeta-info>
-            Los cajeros entran con su usuario y contraseña y siempre pueden atender la caja (clientes, compras, canjes y su corte).
-            Con ⚙ eliges qué más puede hacer cada uno: así alguien de confianza puede cubrir otras áreas. Al cambiar sus permisos
-            se cierra su sesión para que entre con los nuevos.
+            Cada empleado entra con su usuario y contraseña. Con ⚙ eliges qué puede hacer: solo vender, solo registrar clientes,
+            canjear, o cubrir otras áreas si es de confianza. Al cambiar sus permisos se cierra su sesión para que entre con los nuevos.
           </st-tarjeta-info>
         </div>
       } @else {
@@ -1924,6 +1942,25 @@ function fechaLocal(d: Date): string {
         <st-campo [(valor)]="nombre" etiqueta="Nombre" icono="persona" placeholder="Ej. Juan Pérez" (valorChange)="sugerirUsuario()" />
         <st-campo [(valor)]="usuario" etiqueta="Usuario para entrar" icono="cuenta" autocompletar="off" placeholder="Ej. cafe.juan" (valorChange)="marcarUsuario()" />
         <st-campo [(valor)]="contrasena" etiqueta="Contraseña" icono="candado" autocompletar="new-password" />
+        <p class="title-small" style="margin-top:4px">¿Qué puede hacer?</p>
+        <div class="chips" style="margin:8px 0 4px">
+          @for (pf of perfiles; track pf.nombre) {
+            <button type="button" class="chip" [class.activo]="esPerfil(pf.permisos)" (click)="aplicarPerfil(pf.permisos)">{{ pf.nombre }}</button>
+          }
+        </div>
+        <div class="col">
+          @for (p of datos()?.permisosDisponibles ?? []; track p.id) {
+            <div class="fila gap-12" style="padding:10px 0;border-bottom:1px solid var(--outline-variant, rgba(0,0,0,.08))">
+              <span class="crece body-medium" [style.opacity]="yoPuedo(p.id) ? 1 : 0.5">{{ p.descripcion }}</span>
+              <st-switch
+                [valor]="elegidos().includes(p.id)"
+                [etiqueta]="p.descripcion"
+                [deshabilitado]="!yoPuedo(p.id)"
+                (cambio)="alternarPermiso(p.id, $event)"
+              />
+            </div>
+          }
+        </div>
         @if (errorForm(); as e) {
           <p class="error-texto">{{ e }}</p>
         }
@@ -1936,8 +1973,13 @@ function fechaLocal(d: Date): string {
 
     <st-dialogo [abierto]="aPermisos() !== null" titulo="Permisos" (cerrar)="aPermisos.set(null)">
       @if (aPermisos(); as u) {
-        <p class="body-medium">{{ u.nombre }} siempre puede atender la caja. Además puede:</p>
-        <div class="col" style="margin-top:8px">
+        <p class="body-medium">¿Qué puede hacer {{ u.nombre }}? Elige un perfil y ajústalo si hace falta. Sin permisos solo puede buscar clientes y ver su corte.</p>
+        <div class="chips" style="margin:8px 0 4px">
+          @for (pf of perfiles; track pf.nombre) {
+            <button type="button" class="chip" [class.activo]="esPerfil(pf.permisos)" (click)="aplicarPerfil(pf.permisos)">{{ pf.nombre }}</button>
+          }
+        </div>
+        <div class="col">
           @for (p of datos()?.permisosDisponibles ?? []; track p.id) {
             <div class="fila gap-12" style="padding:10px 0;border-bottom:1px solid var(--outline-variant, rgba(0,0,0,.08))">
               <span class="crece body-medium" [style.opacity]="yoPuedo(p.id) ? 1 : 0.5">{{ p.descripcion }}</span>
@@ -1999,6 +2041,17 @@ export class EmpresaUsuarios {
   protected readonly esDueno = this.sesion.usuario()?.rol === 'EMPRESA';
   protected readonly aPermisos = signal<UsuarioEmpresa | null>(null);
   protected readonly elegidos = signal<Permiso[]>([]);
+  /** Perfiles rápidos: el dueño elige uno y luego ajusta permiso por permiso. */
+  protected readonly perfiles: { nombre: string; permisos: Permiso[] }[] = [
+    { nombre: 'Caja completa', permisos: ['VENTAS', 'CANJES', 'CLIENTES_REGISTRAR'] },
+    { nombre: 'Solo cobra', permisos: ['VENTAS', 'CANJES'] },
+    { nombre: 'Mesero', permisos: ['CLIENTES_REGISTRAR', 'VENTAS'] },
+    { nombre: 'Solo registra clientes', permisos: ['CLIENTES_REGISTRAR'] },
+    {
+      nombre: 'Encargado',
+      permisos: ['VENTAS', 'CANJES', 'CLIENTES_REGISTRAR', 'CORTE_TODOS', 'ANULAR', 'RECOMPENSAS', 'ESTADISTICAS', 'BITACORA'],
+    },
+  ];
 
   constructor() {
     inject(EmpresaActual).cargar();
@@ -2010,6 +2063,7 @@ export class EmpresaUsuarios {
   }
 
   protected abrirNuevo() {
+    this.elegidos.set(['VENTAS', 'CANJES', 'CLIENTES_REGISTRAR'].filter((p) => this.sesion.puede(p as Permiso)) as Permiso[]);
     this.nombre.set('');
     this.usuario.set('');
     this.contrasena.set('');
@@ -2037,7 +2091,7 @@ export class EmpresaUsuarios {
     if (this.contrasena().length < 4) return this.errorForm.set('La contraseña debe tener al menos 4 caracteres');
     this.guardando.set(true);
     this.errorForm.set(null);
-    this.api.crearCajero(this.nombre().trim(), this.usuario().trim(), this.contrasena()).subscribe({
+    this.api.crearCajero(this.nombre().trim(), this.usuario().trim(), this.contrasena(), this.elegidos()).subscribe({
       next: (u) => {
         this.guardando.set(false);
         this.nuevoAbierto.set(false);
@@ -2093,6 +2147,24 @@ export class EmpresaUsuarios {
     this.errorForm.set(null);
     this.elegidos.set([...u.permisos]);
     this.aPermisos.set(u);
+  }
+
+  protected esPerfil(permisos: Permiso[]) {
+    const e = this.elegidos();
+    return e.length === permisos.length && permisos.every((p) => e.includes(p));
+  }
+
+  /** Aplica un perfil con lo que yo puedo dar (los permisos que no tengo no se pueden asignar). */
+  protected aplicarPerfil(permisos: Permiso[]) {
+    this.elegidos.set(permisos.filter((p) => this.sesion.puede(p)));
+  }
+
+  /** "Mesero", "Caja completa"... o cuántos permisos tiene si es una combinación propia. */
+  protected nombrePerfil(permisos: Permiso[]) {
+    const pf = this.perfiles.find((x) => x.permisos.length === permisos.length && x.permisos.every((p) => permisos.includes(p)));
+    if (pf) return pf.nombre;
+    if (!permisos.length) return 'Sin permisos (solo consulta)';
+    return permisos.length === 1 ? '1 permiso' : `${permisos.length} permisos`;
   }
 
   protected alternarPermiso(p: Permiso, activo: boolean) {

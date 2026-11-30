@@ -27,6 +27,9 @@ export interface Usuario {
 
 /** Permisos que el dueño le puede dar a un cajero además de atender la caja (User::PERMISOS en Laravel). */
 export type Permiso =
+  | 'VENTAS'
+  | 'CANJES'
+  | 'CLIENTES_REGISTRAR'
   | 'CORTE_TODOS'
   | 'ANULAR'
   | 'RECOMPENSAS'

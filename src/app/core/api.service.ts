@@ -171,8 +171,8 @@ export class ApiService {
   usuariosEmpresa() {
     return this.http.get<ListaUsuariosEmpresa>(`${this.url}/empresa/usuarios`);
   }
-  crearCajero(nombre: string, usuario: string, password: string) {
-    return this.http.post<UsuarioEmpresa>(`${this.url}/empresa/usuarios`, { nombre, usuario, password });
+  crearCajero(nombre: string, usuario: string, password: string, permisos: Permiso[]) {
+    return this.http.post<UsuarioEmpresa>(`${this.url}/empresa/usuarios`, { nombre, usuario, password, permisos });
   }
   editarCajero(id: number, cambios: { nombre?: string; password?: string; activo?: boolean; permisos?: Permiso[] }) {
     return this.http.put<UsuarioEmpresa>(`${this.url}/empresa/usuarios/${id}`, cambios);

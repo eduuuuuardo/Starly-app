@@ -51,7 +51,7 @@ export const routes: Routes = [
       { path: 'recompensas/nueva', component: EmpresaRecompensaForm, canActivate: [permisoGuard('RECOMPENSAS')], title: 'Nueva recompensa · Starly' },
       { path: 'recompensas/:id', component: EmpresaRecompensaForm, canActivate: [permisoGuard('RECOMPENSAS')], title: 'Editar recompensa · Starly' },
       { path: 'clientes', component: EmpresaClientes, title: 'Clientes · Starly' },
-      { path: 'clientes/nuevo', component: EmpresaClienteNuevo, title: 'Registrar cliente · Starly' },
+      { path: 'clientes/nuevo', component: EmpresaClienteNuevo, canActivate: [permisoGuard('CLIENTES_REGISTRAR')], title: 'Registrar cliente · Starly' },
       { path: 'clientes/:id', component: EmpresaClienteDetalle, title: 'Cliente · Starly' },
       { path: 'puntos', component: EmpresaReglaPuntos, canActivate: [permisoGuard('REGLA_PUNTOS')], title: 'Regla de puntos · Starly' },
       { path: 'corte', component: EmpresaCorte, title: 'Corte del día · Starly' },
