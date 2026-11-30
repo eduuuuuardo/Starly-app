@@ -87,6 +87,11 @@ export interface Movimiento {
   monto?: number | null;
   /** Usuario de la caja que lo registró (dueño o cajero). */
   registradoPor?: string | null;
+  /** El dueño lo anuló (se creó un movimiento contrario AN-000123). */
+  anulado?: boolean;
+  motivoAnulacion?: string | null;
+  /** Compra, canje o descuento que todavía se puede anular. */
+  anulable?: boolean;
   /** Folio de caja que se capturaba antes a mano (registros antiguos). */
   ticket?: string | null;
   fecha: string;
@@ -195,7 +200,9 @@ export interface CorteDia {
   /** Descuentos con puntos: dinero que se restó del cobro en caja. */
   descuentos: { cantidad: number; monto: number; puntos: number };
   recompensas: { cantidad: number; puntos: number };
-  movimientos: (Movimiento & { tipo: 'VENTA' | 'DESCUENTO' | 'RECOMPENSA' | 'PUNTOS' })[];
+  /** Movimientos anulados ese día (no suman en los totales). */
+  anulaciones: number;
+  movimientos: (Movimiento & { tipo: 'VENTA' | 'DESCUENTO' | 'RECOMPENSA' | 'PUNTOS' | 'ANULACION' })[];
 }
 
 /** Lo que autoriza un código, como lo ve la caja al verificarlo. */

@@ -89,7 +89,8 @@ function htmlCorte(c: CorteDia, negocio: string, usuario: string | null): string
   const detalle = c.movimientos
     .map((m) => {
       const valor = m.monto != null ? (m.puntos > 0 ? formatearDinero(m.monto) : '-' + formatearDinero(m.monto)) : `${m.puntos} pts`;
-      return fila(`${hora(m.fecha)} ${m.folio ?? ''}`, valor) + `<p style="margin:0 0 4px">${esc(m.titulo)} · ${esc(m.puntos > 0 ? 'Compra' : m.descripcion)}</p>`;
+      const marca = m.anulado ? ' (ANULADO)' : '';
+      return fila(`${hora(m.fecha)} ${m.folio ?? ''}${marca}`, valor) + `<p style="margin:0 0 4px">${esc(m.titulo)} · ${esc(m.puntos > 0 && m.tipo !== 'ANULACION' ? 'Compra' : m.descripcion)}</p>`;
     })
     .join('');
   return `
@@ -102,6 +103,7 @@ function htmlCorte(c: CorteDia, negocio: string, usuario: string | null): string
     ${fila(`Descuentos con puntos (${c.descuentos.cantidad})`, '-' + formatearDinero(c.descuentos.monto))}
     ${fila(`Recompensas entregadas`, String(c.recompensas.cantidad))}
     ${fila('Puntos usados', formatearPuntos(c.descuentos.puntos + c.recompensas.puntos))}
+    ${c.anulaciones ? fila('Movimientos anulados', String(c.anulaciones)) : ''}
     <hr />
     ${detalle || '<p>Sin movimientos.</p>'}
     <hr />

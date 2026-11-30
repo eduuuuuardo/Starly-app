@@ -204,7 +204,7 @@ export class IconoRecompensa {
   selector: 'st-fila-movimiento',
   imports: [PuntosPipe, FechaHoraPipe, Icono],
   template: `
-    <div class="tarjeta p14 fila gap-12">
+    <div class="tarjeta p14 fila gap-12" [style.opacity]="m().anulado ? 0.6 : 1">
       <div
         [style.color]="color()"
         [style.background]="'color-mix(in srgb, ' + color() + ' 15%, transparent)'"
@@ -213,8 +213,11 @@ export class IconoRecompensa {
         {{ gana() ? '+' : '−' }}
       </div>
       <div class="crece">
-        <p class="title-small">{{ m().titulo }}</p>
+        <p class="title-small" [style.text-decoration]="m().anulado ? 'line-through' : 'none'">{{ m().titulo }}</p>
         <p class="body-small secundario">{{ m().descripcion }}</p>
+        @if (m().anulado) {
+          <p class="label-small coral">Anulado{{ m().motivoAnulacion ? ': ' + m().motivoAnulacion : '' }}</p>
+        }
         @if (m().folio || m().ticket) {
           <p class="label-small secundario">{{ m().folio ? 'Folio ' + m().folio : 'Ticket ' + m().ticket }}</p>
         }
@@ -226,6 +229,11 @@ export class IconoRecompensa {
           <st-icono nombre="imprimir" [tam]="20" />
         </button>
       }
+      @if (puedeAnular() && m().anulable) {
+        <button type="button" class="boton-icono coral" aria-label="Anular" title="Anular movimiento" (click)="anular.emit()">
+          <st-icono nombre="borrar" [tam]="20" />
+        </button>
+      }
     </div>
   `,
   host: { class: 'lista-item', style: 'display:block' },
@@ -235,6 +243,9 @@ export class FilaMovimiento {
   /** Muestra el botón de imprimir ticket (solo en la caja del negocio). */
   readonly imprimible = input(false);
   readonly imprimir = output<void>();
+  /** Muestra el botón de anular (solo el dueño, en la ficha del cliente). */
+  readonly puedeAnular = input(false);
+  readonly anular = output<void>();
   protected readonly gana = computed(() => this.m().puntos > 0);
   protected readonly color = computed(() => (this.gana() ? 'var(--verde)' : 'var(--coral)'));
 }

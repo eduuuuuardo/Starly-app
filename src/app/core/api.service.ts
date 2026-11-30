@@ -162,6 +162,10 @@ export class ApiService {
     if (usuario) params['usuario'] = String(usuario);
     return this.http.get<CorteDia>(`${this.url}/empresa/corte`, { params });
   }
+  /** Solo el dueño: anula una compra, canje o descuento mal registrado. */
+  anularMovimiento(id: number, motivo: string) {
+    return this.http.post<{ folio: string; puntos: number; message: string }>(`${this.url}/empresa/movimientos/${id}/anular`, { motivo });
+  }
   // ----- Usuarios del negocio y bitácora (solo dueño) -----
   usuariosEmpresa() {
     return this.http.get<ListaUsuariosEmpresa>(`${this.url}/empresa/usuarios`);

@@ -1110,7 +1110,13 @@ export class EmpresaClienteNuevo {
         <h2 class="titulo-seccion">Historial</h2>
         @if (movimientos(); as lista) {
           @for (m of lista.slice(0, limiteHistorial()); track m.id) {
-            <st-fila-movimiento [m]="m" [imprimible]="true" (imprimir)="imprimirTicket(m)" />
+            <st-fila-movimiento
+              [m]="m"
+              [imprimible]="true"
+              (imprimir)="imprimirTicket(m)"
+              [puedeAnular]="esDueno"
+              (anular)="abrirAnular(m)"
+            />
           } @empty {
             <p class="body-medium secundario px-20">Aún no tiene compras ni canjes en tu negocio.</p>
           }
@@ -1123,6 +1129,33 @@ export class EmpresaClienteNuevo {
           <st-cargando />
         }
         <div class="espacio-20"></div>
+
+        <!-- Anular (solo dueño): compra mal capturada, canje o descuento que hay que revertir -->
+        <st-dialogo [abierto]="aAnular() !== null" titulo="Anular movimiento" (cerrar)="aAnular.set(null)">
+          @if (aAnular(); as m) {
+            <p><strong>{{ m.titulo }}</strong> · {{ m.folio }}</p>
+            <p class="body-small secundario" style="margin-top:4px">
+              @if (m.puntos > 0) {
+                Se le quitarán los {{ m.puntos | puntos }} puntos de esta compra (si ya los usó, no se podrá).
+              } @else {
+                Se le devolverán {{ -m.puntos | puntos }} puntos.
+              }
+              Queda registrado en el corte y en la bitácora.
+            </p>
+            <div style="margin-top:12px">
+              <st-campo [(valor)]="motivoAnular" etiqueta="Motivo" icono="editar" placeholder="Ej. Se capturó $1,000 en vez de $100" />
+            </div>
+            @if (errorAnular(); as e) {
+              <p class="error-texto" style="margin-top:8px">{{ e }}</p>
+            }
+          }
+          <ng-container acciones>
+            <button type="button" class="boton texto" (click)="aAnular.set(null)">Cancelar</button>
+            <button type="button" class="boton coral r12" [disabled]="motivoAnular().trim().length < 3 || anulando()" (click)="confirmarAnular()">
+              Anular
+            </button>
+          </ng-container>
+        </st-dialogo>
 
         <!-- Comprobante del canje: el cajero anota el folio en su caja (cortesía / descuento) -->
         <st-dialogo [abierto]="comprobante() !== null" titulo="Canje confirmado" [centrado]="true" (cerrar)="comprobante.set(null)">
@@ -1211,6 +1244,11 @@ export class EmpresaClienteDetalle {
   private readonly toast = inject(ToastService);
   private readonly tickets = inject(TicketService);
   protected readonly sesionUsuario = inject(SesionService).usuario();
+  protected readonly esDueno = this.sesionUsuario?.rol === 'EMPRESA';
+  protected readonly aAnular = signal<Movimiento | null>(null);
+  protected readonly motivoAnular = signal('');
+  protected readonly errorAnular = signal<string | null>(null);
+  protected readonly anulando = signal(false);
   private readonly empresaActual = inject(EmpresaActual);
   protected readonly movimientos = signal<Movimiento[] | null>(null);
   protected readonly limiteHistorial = signal(10);
@@ -1308,6 +1346,31 @@ export class EmpresaClienteDetalle {
       puntos: -cp.puntos,
       monto: cp.monto,
       atendio: this.sesionUsuario?.nombre,
+    });
+  }
+
+  protected abrirAnular(m: Movimiento) {
+    this.motivoAnular.set('');
+    this.errorAnular.set(null);
+    this.aAnular.set(m);
+  }
+
+  protected confirmarAnular() {
+    const m = this.aAnular();
+    if (!m) return;
+    this.anulando.set(true);
+    this.errorAnular.set(null);
+    this.api.anularMovimiento(m.id, this.motivoAnular().trim()).subscribe({
+      next: (res) => {
+        this.anulando.set(false);
+        this.aAnular.set(null);
+        this.toast.mostrar(`${m.folio} anulado · folio ${res.folio}`);
+        this.cargar();
+      },
+      error: (e) => {
+        this.anulando.set(false);
+        this.errorAnular.set(mensajeDeError(e));
+      },
     });
   }
 
@@ -1663,7 +1726,7 @@ export class EmpresaReglaPuntos {
           <div class="tarjeta r16 p14">
             <p class="label-medium secundario">Movimientos</p>
             <p class="title-large">{{ c.movimientos.length }}</p>
-            <p class="body-small secundario">con folio para aclaraciones</p>
+            <p class="body-small secundario">{{ c.anulaciones ? c.anulaciones + ' anulados (no suman)' : 'con folio para aclaraciones' }}</p>
           </div>
         </div>
         <p class="body-small secundario px-20" style="margin-top:10px">
@@ -1944,6 +2007,7 @@ const ACCIONES_BITACORA: { id: string; etiqueta: string; icono: NombreIcono; col
   { id: 'DESCUENTO', etiqueta: 'Descuentos', icono: 'recibo', color: 'var(--coral)' },
   { id: 'CLIENTE_REGISTRADO', etiqueta: 'Clientes nuevos', icono: 'agregar', color: 'var(--violeta)' },
   { id: 'CODIGO_INCORRECTO', etiqueta: 'Códigos incorrectos', icono: 'aviso', color: 'var(--coral)' },
+  { id: 'ANULACION', etiqueta: 'Anulaciones', icono: 'borrar', color: 'var(--coral)' },
   { id: 'INICIO_SESION', etiqueta: 'Inicios de sesión', icono: 'persona', color: 'var(--primary)' },
   { id: 'RECOMPENSA_CREADA', etiqueta: 'Recompensa creada', icono: 'estrella', color: 'var(--ambar)' },
   { id: 'RECOMPENSA_EDITADA', etiqueta: 'Recompensa editada', icono: 'editar', color: 'var(--ambar)' },
