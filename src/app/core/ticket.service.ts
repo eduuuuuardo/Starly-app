@@ -24,6 +24,8 @@ export interface DatosTicket {
   puntos: number;
   /** Total pagado (compras) o descuento aplicado con puntos. */
   monto?: number | null;
+  /** Usuario de la caja que lo registró. */
+  atendio?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -33,8 +35,8 @@ export class TicketService {
   }
 
   /** Corte del día: totales y detalle por folio. */
-  imprimirCorte(c: CorteDia, negocio: string) {
-    return this.mandar(htmlCorte(c, negocio), `Corte ${c.fecha}`);
+  imprimirCorte(c: CorteDia, negocio: string, usuario: string | null = null) {
+    return this.mandar(htmlCorte(c, negocio, usuario), `Corte ${c.fecha}`);
   }
 
   private async mandar(html: string, titulo: string) {
@@ -70,6 +72,7 @@ function htmlTicket(t: DatosTicket): string {
     ${fila('Folio', t.folio)}
     ${fila('Fecha', formatearFechaHora(t.fecha))}
     ${fila('Cliente', t.cliente)}
+    ${t.atendio ? fila('Atendió', t.atendio) : ''}
     <hr />
     ${fila('Concepto', t.concepto)}
     ${t.monto != null ? fila(esCompra ? 'Total' : 'Descuento', formatearDinero(t.monto)) : ''}
@@ -79,7 +82,7 @@ function htmlTicket(t: DatosTicket): string {
   `;
 }
 
-function htmlCorte(c: CorteDia, negocio: string): string {
+function htmlCorte(c: CorteDia, negocio: string, usuario: string | null): string {
   const fila = (etiqueta: string, valor: string) =>
     `<div class="tk-fila"><span>${esc(etiqueta)}</span><span>${esc(valor)}</span></div>`;
   const hora = (iso: string) => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
@@ -92,6 +95,7 @@ function htmlCorte(c: CorteDia, negocio: string): string {
   return `
     <p class="tk-negocio">${esc(negocio)}</p>
     <p class="tk-titulo">Corte Starly · ${esc(formatearFecha(c.fecha))}</p>
+    ${usuario ? `<p class="tk-titulo">${esc(usuario)}</p>` : ''}
     <hr />
     ${fila(`Ventas con puntos (${c.ventas.cantidad})`, formatearDinero(c.ventas.monto))}
     ${fila('Puntos dados', '+' + formatearPuntos(c.ventas.puntos))}

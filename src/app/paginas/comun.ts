@@ -32,13 +32,17 @@ import { NombreIcono } from '../ui/iconos';
   template: `
     <router-outlet />
     @if (mostrarBarra()) {
-      <st-barra-navegacion [items]="items()" />
+      <st-barra-navegacion [items]="pestanas()" />
     }
   `,
 })
 export class ContenedorRol {
   /** Pestañas, desde la propiedad data de la ruta. */
   readonly items = input.required<ItemNavegacion[]>();
+  /** Pestañas para el cajero (si la ruta las define). */
+  readonly itemsCajero = input<ItemNavegacion[] | null>(null);
+  private readonly rol = inject(SesionService).usuario()?.rol;
+  protected readonly pestanas = computed(() => (this.rol === 'CAJERO' && this.itemsCajero()) || this.items());
   private readonly router = inject(Router);
   private readonly url = toSignal(
     this.router.events.pipe(
@@ -50,7 +54,7 @@ export class ContenedorRol {
   /** La barra solo se ve en las pestañas, no en pantallas de detalle (igual que en Kotlin). */
   protected readonly mostrarBarra = computed(() => {
     const ruta = this.url().split(/[?#]/)[0];
-    return this.items().some((i) => i.ruta === ruta);
+    return this.pestanas().some((i) => i.ruta === ruta);
   });
 }
 
@@ -76,7 +80,7 @@ export class ContenedorRol {
         <h2 class="title-large">Iniciar sesión</h2>
         <p class="body-small secundario">Entra como cliente o como empresa</p>
         <div class="espacio-20"></div>
-        <st-campo [(valor)]="email" etiqueta="Teléfono o correo" icono="persona" autocompletar="username" />
+        <st-campo [(valor)]="email" etiqueta="Usuario, teléfono o correo" icono="persona" autocompletar="username" />
         <div class="espacio-12"></div>
         <st-campo [(valor)]="password" etiqueta="Contraseña" icono="candado" tipo="password" autocompletar="current-password" />
         @if (error(); as e) {
@@ -128,6 +132,7 @@ export class LoginPagina {
   protected readonly cuentas: { titulo: string; email: string; icono: NombreIcono }[] = [
     { titulo: 'Cliente', email: 'demo@starly.com', icono: 'persona' },
     { titulo: 'Empresa', email: 'cafe@starly.com', icono: 'carrito' },
+    { titulo: 'Cajero', email: 'cafe.maria', icono: 'recibo' },
     { titulo: 'Admin', email: 'admin@starly.com', icono: 'ajustes' },
   ];
 
@@ -139,7 +144,7 @@ export class LoginPagina {
 
   protected entrar() {
     if (!this.email().trim() || !this.password()) {
-      this.error.set('Escribe tu teléfono o correo y tu contraseña');
+      this.error.set('Escribe tu usuario, teléfono o correo y tu contraseña');
       return;
     }
     this.cargando.set(true);
@@ -482,6 +487,8 @@ export class NotificacionesPagina {
           }
         </div>
       </div>
+
+      <ng-content />
 
       <div class="px-20" style="margin-top:24px">
         <button type="button" class="boton contorno coral-borde" style="width:100%;height:52px" (click)="cerrarSesion()">

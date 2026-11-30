@@ -218,7 +218,7 @@ export class IconoRecompensa {
         @if (m().folio || m().ticket) {
           <p class="label-small secundario">{{ m().folio ? 'Folio ' + m().folio : 'Ticket ' + m().ticket }}</p>
         }
-        <p class="label-small secundario">{{ m().fecha | fechaHora }}</p>
+        <p class="label-small secundario">{{ m().fecha | fechaHora }}{{ m().registradoPor ? ' · Atendió ' + m().registradoPor : '' }}</p>
       </div>
       <span class="title-medium" [style.color]="color()">{{ gana() ? '+' : '' }}{{ m().puntos | puntos }}</span>
       @if (imprimible() && m().folio) {

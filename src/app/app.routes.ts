@@ -1,9 +1,10 @@
 import { Routes } from '@angular/router';
-import { rolGuard, sinSesionGuard } from './core/auth';
+import { rolGuard, sinSesionGuard, soloDuenoGuard } from './core/auth';
 import { AdminAlta, AdminEmpresa, AdminEmpresas, AdminNovedades, AdminPanel, AdminPerfil, PESTANAS_ADMIN } from './paginas/admin';
 import { ClienteCodigo, ClienteHistorial, ClienteInicio, ClienteNegocio, ClientePerfil, PESTANAS_CLIENTE } from './paginas/cliente';
 import { ActivarPagina, ContenedorRol, LoginPagina, NotificacionesPagina } from './paginas/comun';
 import {
+  EmpresaBitacora,
   EmpresaClienteDetalle,
   EmpresaCorte,
   EmpresaClienteNuevo,
@@ -13,7 +14,9 @@ import {
   EmpresaRecompensaForm,
   EmpresaRecompensas,
   EmpresaReglaPuntos,
+  EmpresaUsuarios,
   EmpresaVentas,
+  PESTANAS_CAJERO,
   PESTANAS_EMPRESA,
 } from './paginas/empresa';
 
@@ -39,19 +42,21 @@ export const routes: Routes = [
   {
     path: 'empresa',
     component: ContenedorRol,
-    canActivate: [rolGuard('EMPRESA')],
-    data: { items: PESTANAS_EMPRESA },
+    canActivate: [rolGuard('EMPRESA', 'CAJERO')],
+    data: { items: PESTANAS_EMPRESA, itemsCajero: PESTANAS_CAJERO },
     children: [
-      { path: '', component: EmpresaPanel, title: 'Panel · Starly' },
+      { path: '', component: EmpresaPanel, canActivate: [soloDuenoGuard], title: 'Panel · Starly' },
       { path: 'ventas', component: EmpresaVentas, title: 'Ventas · Starly' },
-      { path: 'recompensas', component: EmpresaRecompensas, title: 'Recompensas · Starly' },
-      { path: 'recompensas/nueva', component: EmpresaRecompensaForm, title: 'Nueva recompensa · Starly' },
-      { path: 'recompensas/:id', component: EmpresaRecompensaForm, title: 'Editar recompensa · Starly' },
+      { path: 'recompensas', component: EmpresaRecompensas, canActivate: [soloDuenoGuard], title: 'Recompensas · Starly' },
+      { path: 'recompensas/nueva', component: EmpresaRecompensaForm, canActivate: [soloDuenoGuard], title: 'Nueva recompensa · Starly' },
+      { path: 'recompensas/:id', component: EmpresaRecompensaForm, canActivate: [soloDuenoGuard], title: 'Editar recompensa · Starly' },
       { path: 'clientes', component: EmpresaClientes, title: 'Clientes · Starly' },
       { path: 'clientes/nuevo', component: EmpresaClienteNuevo, title: 'Registrar cliente · Starly' },
       { path: 'clientes/:id', component: EmpresaClienteDetalle, title: 'Cliente · Starly' },
-      { path: 'puntos', component: EmpresaReglaPuntos, title: 'Regla de puntos · Starly' },
+      { path: 'puntos', component: EmpresaReglaPuntos, canActivate: [soloDuenoGuard], title: 'Regla de puntos · Starly' },
       { path: 'corte', component: EmpresaCorte, title: 'Corte del día · Starly' },
+      { path: 'usuarios', component: EmpresaUsuarios, canActivate: [soloDuenoGuard], title: 'Usuarios · Starly' },
+      { path: 'bitacora', component: EmpresaBitacora, canActivate: [soloDuenoGuard], title: 'Bitácora · Starly' },
       { path: 'perfil', component: EmpresaPerfil, title: 'Perfil · Starly' },
       { path: 'notificaciones', component: NotificacionesPagina, title: 'Notificaciones · Starly' },
     ],

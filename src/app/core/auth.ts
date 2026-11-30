@@ -46,15 +46,18 @@ export function mensajeDeError(e: unknown): string {
 }
 
 /** Solo deja pasar a usuarios con sesión del rol indicado; a los demás los manda a su inicio. */
-export function rolGuard(rol: Rol): CanActivateFn {
+export function rolGuard(...roles: Rol[]): CanActivateFn {
   return () => {
     const sesion = inject(SesionService);
     const router = inject(Router);
     const u = sesion.usuario();
     if (!sesion.activa() || !u) return router.parseUrl('/login');
-    return u.rol === rol ? true : router.parseUrl(sesion.inicio());
+    return roles.includes(u.rol) ? true : router.parseUrl(sesion.inicio());
   };
 }
+
+/** Pantallas del negocio que solo ve el dueño (recompensas, regla, estadísticas, usuarios, bitácora). */
+export const soloDuenoGuard: CanActivateFn = (ruta, estado) => rolGuard('EMPRESA')(ruta, estado);
 
 /** Login y activación: si ya hay sesión, ir directo al inicio del usuario. */
 export const sinSesionGuard: CanActivateFn = () => {

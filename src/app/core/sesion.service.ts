@@ -8,6 +8,8 @@ const CLAVE_USUARIO = 'starly.usuario';
 export const INICIO_POR_ROL: Record<Rol, string> = {
   CLIENTE: '/cliente',
   EMPRESA: '/empresa',
+  // El cajero empieza en la caja
+  CAJERO: '/empresa/ventas',
   ADMIN: '/admin',
 };
 

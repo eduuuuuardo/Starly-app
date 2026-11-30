@@ -8,11 +8,15 @@ import { formatearDinero, formatearTelefono, sinAcentos } from '../core/formato'
 import {
   ClienteEmpresa,
   CorteDia,
+  ListaUsuariosEmpresa,
+  RegistroBitacora,
+  UsuarioEmpresa,
   Empresa,
   EstadisticasAvanzadas,
   EstadisticasEmpresa,
   MESES_VIGENCIA_PUNTOS,
   MONTO_MAXIMO_COMPRA,
+  PLANES,
   REGLA_PREDETERMINADA,
   ReglaPuntos,
   gastoParaPuntos,
@@ -50,6 +54,14 @@ import {
 } from '../ui/componentes';
 import { NombreIcono } from '../ui/iconos';
 import { Campana, Perfil } from './comun';
+
+/** El cajero no ve Panel ni Recompensas: atiende la caja. */
+export const PESTANAS_CAJERO: ItemNavegacion[] = [
+  { ruta: '/empresa/ventas', etiqueta: 'Ventas', icono: 'recibo' },
+  { ruta: '/empresa/clientes', etiqueta: 'Clientes', icono: 'cara' },
+  { ruta: '/empresa/corte', etiqueta: 'Corte', icono: 'lista' },
+  { ruta: '/empresa/perfil', etiqueta: 'Perfil', icono: 'persona' },
+];
 
 export const PESTANAS_EMPRESA: ItemNavegacion[] = [
   { ruta: '/empresa', etiqueta: 'Panel', icono: 'home' },
@@ -233,6 +245,8 @@ export class EmpresaPanel {
     { titulo: 'Nueva recompensa', subtitulo: 'Para canje', icono: 'estrella', color: 'var(--coral)', ruta: '/empresa/recompensas/nueva' },
     { titulo: 'Corte del día', subtitulo: 'Ventas y descuentos', icono: 'recibo', color: 'var(--verde)', ruta: '/empresa/corte' },
     { titulo: 'Ventas', subtitulo: 'Cobrar o canjear', icono: 'carrito', color: 'var(--primary)', ruta: '/empresa/ventas' },
+    { titulo: 'Usuarios', subtitulo: 'Cajeros del negocio', icono: 'persona', color: 'var(--violeta)', ruta: '/empresa/usuarios' },
+    { titulo: 'Bitácora', subtitulo: 'Quién hizo qué', icono: 'lista', color: 'var(--ambar)', ruta: '/empresa/bitacora' },
   ];
 
   constructor() {
@@ -453,6 +467,7 @@ export class EmpresaVentas {
       concepto: m.puntos > 0 ? 'Compra' : m.descripcion,
       puntos: m.puntos,
       monto: m.monto,
+      atendio: m.registradoPor,
     });
   }
 
@@ -777,7 +792,7 @@ export class EmpresaRecompensaForm {
       <header class="encabezado">
         <div class="fila gap-12">
           <h1 class="headline-medium crece">Clientes</h1>
-          @if (plan()?.esPremium && clientes()?.length) {
+          @if (esDueno && plan()?.esPremium && clientes()?.length) {
             <button
               type="button"
               class="boton-icono sobre-gradiente"
@@ -845,6 +860,7 @@ export class EmpresaClientes {
   private readonly api = inject(ApiService);
   private readonly toast = inject(ToastService);
   protected readonly plan = inject(EmpresaActual).plan;
+  protected readonly esDueno = inject(SesionService).usuario()?.rol === 'EMPRESA';
   protected readonly exportando = signal(false);
   protected readonly clientes = signal<ClienteEmpresa[] | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -1194,6 +1210,7 @@ export class EmpresaClienteDetalle {
   private readonly api = inject(ApiService);
   private readonly toast = inject(ToastService);
   private readonly tickets = inject(TicketService);
+  protected readonly sesionUsuario = inject(SesionService).usuario();
   private readonly empresaActual = inject(EmpresaActual);
   protected readonly movimientos = signal<Movimiento[] | null>(null);
   protected readonly limiteHistorial = signal(10);
@@ -1275,6 +1292,7 @@ export class EmpresaClienteDetalle {
       concepto: m.titulo,
       puntos: m.puntos,
       monto: m.monto,
+      atendio: m.registradoPor,
     });
   }
 
@@ -1289,6 +1307,7 @@ export class EmpresaClienteDetalle {
       concepto: cp.monto != null ? cp.recompensa : 'Canje: ' + cp.recompensa,
       puntos: -cp.puntos,
       monto: cp.monto,
+      atendio: this.sesionUsuario?.nombre,
     });
   }
 
@@ -1367,16 +1386,44 @@ export class EmpresaClienteDetalle {
 
 @Component({
   selector: 'st-empresa-perfil',
-  imports: [Perfil],
-  template: `<st-perfil [nombre]="empresa()?.nombre ?? u.nombre" [email]="u.email" [etiqueta]="etiqueta()" [datos]="datos()" />`,
+  imports: [Perfil, DineroPipe],
+  template: `
+    <st-perfil [nombre]="esDueno ? (empresa()?.nombre ?? u.nombre) : u.nombre" [email]="u.email" [etiqueta]="etiqueta()" [datos]="datos()">
+      @if (esDueno) {
+        <h2 class="titulo-seccion">Planes</h2>
+        <div class="col gap-12 px-20">
+          @for (p of planes; track p.id) {
+            <div class="tarjeta r20 p16" [style.border]="p.etiqueta === empresa()?.plan ? '2px solid var(--primary)' : 'none'">
+              <div class="fila" style="justify-content:space-between">
+                <p class="title-medium">{{ p.etiqueta }}{{ p.etiqueta === empresa()?.plan ? ' · tu plan' : '' }}</p>
+                <p class="title-medium primario">{{ p.precioMensual | dinero }}<span class="body-small secundario">/mes + IVA</span></p>
+              </div>
+              <ul class="body-small secundario" style="margin:8px 0 0;padding-left:18px;display:grid;gap:2px">
+                @for (b of p.beneficios; track b) {
+                  <li>{{ b }}</li>
+                }
+              </ul>
+            </div>
+          }
+          <p class="body-small secundario">Pago anual: 2 meses gratis. Para cambiar de plan, contacta a Starly.</p>
+        </div>
+      }
+    </st-perfil>
+  `,
 })
 export class EmpresaPerfil {
   protected readonly u = inject(SesionService).usuario()!;
   protected readonly empresa = inject(EmpresaActual).empresa;
-  protected readonly etiqueta = computed(() => `Empresa · Plan ${this.empresa()?.plan ?? ''}`);
+  protected readonly esDueno = this.u.rol === 'EMPRESA';
+  protected readonly planes = PLANES;
+  protected readonly etiqueta = computed(() =>
+    this.esDueno ? `Empresa · Plan ${this.empresa()?.plan ?? ''}` : `Cajero · ${this.empresa()?.nombre ?? ''}`,
+  );
   protected readonly datos = computed<[string, string][]>(() => [
-    ['Correo', this.u.email ?? '—'],
-    ['Tipo de cuenta', 'Empresa'],
+    ...(this.esDueno
+      ? ([['Correo', this.u.email ?? '—']] as [string, string][])
+      : ([['Usuario', this.u.usuario ?? '—']] as [string, string][])),
+    ['Tipo de cuenta', this.esDueno ? 'Dueño del negocio' : 'Cajero'],
     ['Categoría', this.empresa()?.categoria ?? '—'],
     ['Regla de puntos', textoRegla(this.empresa()?.reglaPuntos ?? REGLA_PREDETERMINADA)],
     ['Suscripción', `Plan ${this.empresa()?.plan ?? '—'}`],
@@ -1557,8 +1604,10 @@ export class EmpresaReglaPuntos {
     <div class="pantalla">
       <header class="encabezado">
         <st-boton-volver />
-        <h1 class="headline-medium" style="margin-top:16px">Corte del día</h1>
-        <p class="body-medium blanco-suave" style="margin-top:4px">Lo que pasó con los puntos para cuadrar tu caja</p>
+        <h1 class="headline-medium" style="margin-top:16px">{{ esDueno ? 'Corte del día' : 'Mi corte del día' }}</h1>
+        <p class="body-medium blanco-suave" style="margin-top:4px">
+          {{ esDueno ? 'Lo que pasó con los puntos para cuadrar tu caja' : 'Lo que registraste tú hoy' }}
+        </p>
       </header>
 
       <div class="fila gap-12 px-20" style="margin-top:16px">
@@ -1573,6 +1622,20 @@ export class EmpresaReglaPuntos {
             style="display:block;width:100%;margin-top:4px;padding:12px;border-radius:12px;border:1px solid var(--outline);background:var(--surface);color:var(--on-surface);font:inherit"
           />
         </label>
+        @if (esDueno && cajeros().length) {
+          <label class="crece">
+            <span class="label-medium secundario">Usuario</span>
+            <select
+              (change)="cambiarUsuario($any($event.target).value)"
+              style="display:block;width:100%;margin-top:4px;padding:12px;border-radius:12px;border:1px solid var(--outline);background:var(--surface);color:var(--on-surface);font:inherit"
+            >
+              <option value="">Todos</option>
+              @for (u of cajeros(); track u.id) {
+                <option [value]="u.id">{{ u.nombre }}</option>
+              }
+            </select>
+          </label>
+        }
         <button type="button" class="boton r12" style="align-self:flex-end" [disabled]="!corte()" (click)="imprimir()">
           <st-icono nombre="imprimir" [tam]="18" /> Imprimir
         </button>
@@ -1628,9 +1691,21 @@ export class EmpresaCorte {
   protected readonly fecha = signal(this.hoy);
   protected readonly corte = signal<CorteDia | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly esDueno = inject(SesionService).usuario()?.rol === 'EMPRESA';
+  private readonly miNombre = inject(SesionService).usuario()?.nombre ?? null;
+  protected readonly cajeros = signal<UsuarioEmpresa[]>([]);
+  private readonly usuarioId = signal<number | null>(null);
 
   constructor() {
     this.empresaActual.cargar();
+    this.cargar();
+    if (this.esDueno) {
+      this.api.usuariosEmpresa().subscribe({ next: (d) => this.cajeros.set(d.usuarios), error: () => undefined });
+    }
+  }
+
+  protected cambiarUsuario(valor: string) {
+    this.usuarioId.set(valor ? Number(valor) : null);
     this.cargar();
   }
 
@@ -1643,7 +1718,7 @@ export class EmpresaCorte {
   private cargar() {
     this.corte.set(null);
     this.error.set(null);
-    this.api.corte(this.fecha()).subscribe({
+    this.api.corte(this.fecha(), this.usuarioId()).subscribe({
       next: (c) => this.corte.set(c),
       error: (e) => this.error.set(mensajeDeError(e)),
     });
@@ -1651,7 +1726,9 @@ export class EmpresaCorte {
 
   protected imprimir() {
     const c = this.corte();
-    if (c) this.tickets.imprimirCorte(c, this.empresaActual.empresa()?.nombre ?? '');
+    if (!c) return;
+    const quien = this.esDueno ? this.cajeros().find((u) => u.id === this.usuarioId())?.nombre : this.miNombre;
+    this.tickets.imprimirCorte(c, this.empresaActual.empresa()?.nombre ?? '', quien ?? null);
   }
 
   protected imprimirTicket(m: Movimiento) {
@@ -1663,6 +1740,7 @@ export class EmpresaCorte {
       concepto: m.puntos > 0 ? 'Compra' : m.descripcion,
       puntos: m.puntos,
       monto: m.monto,
+      atendio: m.registradoPor,
     });
   }
 }
@@ -1670,4 +1748,343 @@ export class EmpresaCorte {
 /** Date -> "2026-11-29" en la hora local del teléfono. */
 function fechaLocal(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// ---------------------------------------------------------------- Usuarios del negocio (solo dueño)
+
+/** El dueño da de alta cajeros con su propio usuario y contraseña, y los activa o desactiva. */
+@Component({
+  selector: 'st-empresa-usuarios',
+  imports: [BotonVolver, Campo, Icono, Cargando, EstadoVacio, Avatar, Switch, Dialogo, TarjetaInfo],
+  template: `
+    <div class="pantalla con-fab">
+      <header class="encabezado">
+        <st-boton-volver />
+        <h1 class="headline-medium" style="margin-top:16px">Usuarios</h1>
+        <p class="body-medium blanco-suave" style="margin-top:4px">Quién atiende la caja de tu negocio</p>
+        @if (datos(); as d) {
+          <p class="label-large" style="margin-top:12px">{{ d.cajerosActivos }} de {{ d.limiteCajeros }} cajeros activos · Plan {{ d.plan }}</p>
+        }
+      </header>
+
+      @if (error(); as e) {
+        <st-estado-vacio icono="aviso" titulo="No se pudo cargar" [mensaje]="e" />
+      } @else if (datos(); as d) {
+        <div class="espacio-12"></div>
+        @for (u of d.usuarios; track u.id) {
+          <div class="lista-item-6">
+            <div class="tarjeta r20 e1 p16 fila gap-12" [style.opacity]="u.activo ? 1 : 0.55">
+              <st-avatar [texto]="u.nombre" [tam]="44" fondo="var(--primary-container)" color="var(--primary)" />
+              <div class="crece" style="min-width:0">
+                <p class="title-small elipsis">{{ u.nombre }}</p>
+                <p class="body-small secundario elipsis">
+                  {{ u.rol === 'EMPRESA' ? 'Dueño · ' + (u.email ?? '') : 'Cajero · ' + u.usuario }}{{ u.activo ? '' : ' · Desactivado' }}
+                </p>
+              </div>
+              @if (u.rol === 'CAJERO') {
+                <button type="button" class="boton-icono" aria-label="Cambiar contraseña" (click)="abrirContrasena(u)">
+                  <st-icono nombre="candado" />
+                </button>
+                <st-switch [valor]="u.activo" [etiqueta]="u.activo ? 'Desactivar' : 'Activar'" (cambio)="cambiarActivo(u, $event)" />
+              }
+            </div>
+          </div>
+        }
+        <div class="px-20" style="margin-top:12px">
+          <st-tarjeta-info>
+            Los cajeros entran con su usuario y contraseña. Pueden registrar clientes, compras y canjes y ver su propio corte;
+            no pueden cambiar recompensas, la regla de puntos ni ver estadísticas o la bitácora.
+          </st-tarjeta-info>
+        </div>
+      } @else {
+        <st-cargando />
+      }
+    </div>
+    <button type="button" class="fab" (click)="abrirNuevo()"><st-icono nombre="agregar" /> Agregar cajero</button>
+
+    <st-dialogo [abierto]="nuevoAbierto()" titulo="Nuevo cajero" (cerrar)="nuevoAbierto.set(false)">
+      <form class="pila" style="padding:0" (submit)="$event.preventDefault(); crear()">
+        <st-campo [(valor)]="nombre" etiqueta="Nombre" icono="persona" placeholder="Ej. Juan Pérez" (valorChange)="sugerirUsuario()" />
+        <st-campo [(valor)]="usuario" etiqueta="Usuario para entrar" icono="cuenta" autocompletar="off" placeholder="Ej. cafe.juan" (valorChange)="marcarUsuario()" />
+        <st-campo [(valor)]="contrasena" etiqueta="Contraseña" icono="candado" autocompletar="new-password" />
+        @if (errorForm(); as e) {
+          <p class="error-texto">{{ e }}</p>
+        }
+      </form>
+      <ng-container acciones>
+        <button type="button" class="boton texto" (click)="nuevoAbierto.set(false)">Cancelar</button>
+        <button type="button" class="boton r12" [disabled]="guardando()" (click)="crear()">Crear</button>
+      </ng-container>
+    </st-dialogo>
+
+    <st-dialogo [abierto]="aCambiar() !== null" titulo="Nueva contraseña" (cerrar)="aCambiar.set(null)">
+      @if (aCambiar(); as u) {
+        <p class="body-medium">Para {{ u.nombre }} ({{ u.usuario }}). Se cerrará su sesión en todos sus dispositivos.</p>
+        <div style="margin-top:12px"><st-campo [(valor)]="contrasena" etiqueta="Contraseña nueva" icono="candado" autocompletar="new-password" /></div>
+        @if (errorForm(); as e) {
+          <p class="error-texto">{{ e }}</p>
+        }
+      }
+      <ng-container acciones>
+        <button type="button" class="boton texto" (click)="aCambiar.set(null)">Cancelar</button>
+        <button type="button" class="boton r12" [disabled]="guardando()" (click)="guardarContrasena()">Guardar</button>
+      </ng-container>
+    </st-dialogo>
+  `,
+})
+export class EmpresaUsuarios {
+  private readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
+  private readonly empresa = inject(EmpresaActual).empresa;
+  protected readonly datos = signal<ListaUsuariosEmpresa | null>(null);
+  protected readonly error = signal<string | null>(null);
+  protected readonly nuevoAbierto = signal(false);
+  protected readonly aCambiar = signal<UsuarioEmpresa | null>(null);
+  protected readonly nombre = signal('');
+  protected readonly usuario = signal('');
+  protected readonly contrasena = signal('');
+  protected readonly errorForm = signal<string | null>(null);
+  protected readonly guardando = signal(false);
+  private usuarioEditado = false;
+
+  constructor() {
+    inject(EmpresaActual).cargar();
+    this.cargar();
+  }
+
+  private cargar() {
+    this.api.usuariosEmpresa().subscribe({ next: (d) => this.datos.set(d), error: (e) => this.error.set(mensajeDeError(e)) });
+  }
+
+  protected abrirNuevo() {
+    this.nombre.set('');
+    this.usuario.set('');
+    this.contrasena.set('');
+    this.errorForm.set(null);
+    this.usuarioEditado = false;
+    this.nuevoAbierto.set(true);
+  }
+
+  protected marcarUsuario() {
+    this.usuarioEditado = true;
+  }
+
+  /** "Juan Pérez" en "Café Aroma" -> "cafearoma.juan" (se puede cambiar). */
+  protected sugerirUsuario() {
+    if (this.usuarioEditado && this.usuario()) return;
+    const limpiar = (t: string) => sinAcentos(t).replace(/[^a-z0-9]/g, '');
+    const negocio = limpiar(this.empresa()?.nombre ?? '').slice(0, 12);
+    const primerNombre = limpiar(this.nombre().trim().split(/\s+/)[0] ?? '');
+    this.usuario.set(negocio && primerNombre ? `${negocio}.${primerNombre}` : primerNombre);
+  }
+
+  protected crear() {
+    if (this.nombre().trim().length < 3) return this.errorForm.set('Escribe el nombre del cajero');
+    if (this.usuario().trim().length < 3) return this.errorForm.set('Escribe el usuario con el que va a entrar');
+    if (this.contrasena().length < 4) return this.errorForm.set('La contraseña debe tener al menos 4 caracteres');
+    this.guardando.set(true);
+    this.errorForm.set(null);
+    this.api.crearCajero(this.nombre().trim(), this.usuario().trim(), this.contrasena()).subscribe({
+      next: (u) => {
+        this.guardando.set(false);
+        this.nuevoAbierto.set(false);
+        this.toast.mostrar(`${u.nombre} ya puede entrar con el usuario «${u.usuario}»`);
+        this.cargar();
+      },
+      error: (e) => {
+        this.guardando.set(false);
+        this.errorForm.set(mensajeDeError(e));
+      },
+    });
+  }
+
+  protected abrirContrasena(u: UsuarioEmpresa) {
+    this.contrasena.set('');
+    this.errorForm.set(null);
+    this.aCambiar.set(u);
+  }
+
+  protected guardarContrasena() {
+    const u = this.aCambiar();
+    if (!u) return;
+    if (this.contrasena().length < 4) return this.errorForm.set('La contraseña debe tener al menos 4 caracteres');
+    this.guardando.set(true);
+    this.api.editarCajero(u.id, { password: this.contrasena() }).subscribe({
+      next: () => {
+        this.guardando.set(false);
+        this.aCambiar.set(null);
+        this.toast.mostrar(`Contraseña de ${u.nombre} actualizada`);
+      },
+      error: (e) => {
+        this.guardando.set(false);
+        this.errorForm.set(mensajeDeError(e));
+      },
+    });
+  }
+
+  protected cambiarActivo(u: UsuarioEmpresa, activo: boolean) {
+    this.api.editarCajero(u.id, { activo }).subscribe({
+      next: () => {
+        this.toast.mostrar(activo ? `${u.nombre} puede volver a entrar` : `${u.nombre} ya no puede entrar`);
+        this.cargar();
+      },
+      error: (e) => {
+        this.toast.mostrar(mensajeDeError(e));
+        this.cargar();
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- Bitácora (solo dueño)
+
+const ACCIONES_BITACORA: { id: string; etiqueta: string; icono: NombreIcono; color: string }[] = [
+  { id: 'COMPRA', etiqueta: 'Compras', icono: 'carrito', color: 'var(--verde)' },
+  { id: 'CANJE', etiqueta: 'Canjes', icono: 'regalo', color: 'var(--ambar)' },
+  { id: 'DESCUENTO', etiqueta: 'Descuentos', icono: 'recibo', color: 'var(--coral)' },
+  { id: 'CLIENTE_REGISTRADO', etiqueta: 'Clientes nuevos', icono: 'agregar', color: 'var(--violeta)' },
+  { id: 'CODIGO_INCORRECTO', etiqueta: 'Códigos incorrectos', icono: 'aviso', color: 'var(--coral)' },
+  { id: 'INICIO_SESION', etiqueta: 'Inicios de sesión', icono: 'persona', color: 'var(--primary)' },
+  { id: 'RECOMPENSA_CREADA', etiqueta: 'Recompensa creada', icono: 'estrella', color: 'var(--ambar)' },
+  { id: 'RECOMPENSA_EDITADA', etiqueta: 'Recompensa editada', icono: 'editar', color: 'var(--ambar)' },
+  { id: 'RECOMPENSA_ELIMINADA', etiqueta: 'Recompensa eliminada', icono: 'borrar', color: 'var(--coral)' },
+  { id: 'REGLA_CAMBIADA', etiqueta: 'Regla de puntos', icono: 'estrella', color: 'var(--primary)' },
+  { id: 'USUARIO_CREADO', etiqueta: 'Usuario creado', icono: 'agregar', color: 'var(--primary)' },
+  { id: 'USUARIO_EDITADO', etiqueta: 'Usuario editado', icono: 'editar', color: 'var(--primary)' },
+  { id: 'USUARIO_DESACTIVADO', etiqueta: 'Usuario desactivado', icono: 'candado', color: 'var(--coral)' },
+  { id: 'USUARIO_ACTIVADO', etiqueta: 'Usuario activado', icono: 'check', color: 'var(--verde)' },
+];
+
+/** Quién hizo qué y cuándo en el negocio; con filtros por usuario, tipo de acción y fecha. */
+@Component({
+  selector: 'st-empresa-bitacora',
+  imports: [BotonVolver, Icono, Cargando, EstadoVacio, FechaHoraPipe],
+  template: `
+    <div class="pantalla">
+      <header class="encabezado">
+        <st-boton-volver />
+        <h1 class="headline-medium" style="margin-top:16px">Bitácora</h1>
+        <p class="body-medium blanco-suave" style="margin-top:4px">
+          Todo lo que pasa en tu negocio{{ dias() ? ' · últimos ' + dias() + ' días' : '' }}
+        </p>
+      </header>
+
+      <div class="col gap-12 px-20" style="margin-top:16px">
+        <div class="fila gap-12">
+          <select class="filtro" [value]="usuarioId()" (change)="usuarioId.set($any($event.target).value); recargar()">
+            <option value="">Todos los usuarios</option>
+            @for (u of usuarios(); track u.id) {
+              <option [value]="u.id">{{ u.nombre }}{{ u.rol === 'EMPRESA' ? ' (dueño)' : '' }}</option>
+            }
+          </select>
+          <select class="filtro" [value]="accion()" (change)="accion.set($any($event.target).value); recargar()">
+            <option value="">Todas las acciones</option>
+            @for (a of acciones; track a.id) {
+              <option [value]="a.id">{{ a.etiqueta }}</option>
+            }
+          </select>
+        </div>
+        <label>
+          <span class="label-medium secundario">Desde</span>
+          <input type="date" class="filtro" style="margin-top:4px" [value]="desde()" (change)="desde.set($any($event.target).value); recargar()" />
+        </label>
+      </div>
+
+      @if (error(); as e) {
+        <st-estado-vacio icono="aviso" titulo="No se pudo cargar" [mensaje]="e" />
+      } @else if (registros(); as lista) {
+        <div class="espacio-12"></div>
+        @for (r of lista; track r.id) {
+          <div class="lista-item">
+            <div class="tarjeta p14 fila gap-12" style="align-items:flex-start">
+              <span
+                [style.color]="info(r.accion).color"
+                [style.background]="'color-mix(in srgb, ' + info(r.accion).color + ' 15%, transparent)'"
+                style="width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none"
+              >
+                <st-icono [nombre]="info(r.accion).icono" [tam]="20" />
+              </span>
+              <div class="crece" style="min-width:0">
+                <p class="body-medium" style="overflow-wrap:anywhere">{{ r.descripcion }}</p>
+                <p class="label-small secundario">{{ r.usuario }} · {{ r.fecha | fechaHora }}</p>
+              </div>
+            </div>
+          </div>
+        } @empty {
+          <st-estado-vacio icono="lista" titulo="Sin registros" mensaje="No hay movimientos con esos filtros." />
+        }
+        @if (hayMas()) {
+          <div class="px-20"><button type="button" class="boton texto" [disabled]="cargando()" (click)="masRegistros()">Ver más</button></div>
+        }
+        <div class="espacio-20"></div>
+      } @else {
+        <st-cargando />
+      }
+    </div>
+  `,
+  styles: `
+    .filtro {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--on-surface);
+      font: inherit;
+    }
+  `,
+})
+export class EmpresaBitacora {
+  private readonly api = inject(ApiService);
+  protected readonly acciones = ACCIONES_BITACORA;
+  protected readonly usuarios = signal<UsuarioEmpresa[]>([]);
+  protected readonly usuarioId = signal('');
+  protected readonly accion = signal('');
+  protected readonly desde = signal('');
+  protected readonly registros = signal<RegistroBitacora[] | null>(null);
+  protected readonly hayMas = signal(false);
+  protected readonly dias = signal<number | null>(null);
+  protected readonly error = signal<string | null>(null);
+  protected readonly cargando = signal(false);
+  private pagina = 1;
+
+  constructor() {
+    this.api.usuariosEmpresa().subscribe({ next: (d) => this.usuarios.set(d.usuarios), error: () => undefined });
+    this.recargar();
+  }
+
+  protected info(accion: string) {
+    return ACCIONES_BITACORA.find((a) => a.id === accion) ?? { id: accion, etiqueta: accion, icono: 'info' as NombreIcono, color: 'var(--primary)' };
+  }
+
+  protected recargar() {
+    this.pagina = 1;
+    this.registros.set(null);
+    this.pedir();
+  }
+
+  protected masRegistros() {
+    this.pagina++;
+    this.pedir();
+  }
+
+  private pedir() {
+    this.cargando.set(true);
+    this.error.set(null);
+    this.api
+      .bitacora({ usuario: this.usuarioId(), accion: this.accion(), desde: this.desde(), pagina: String(this.pagina) })
+      .subscribe({
+        next: (r) => {
+          this.cargando.set(false);
+          this.registros.set(this.pagina === 1 ? r.registros : [...(this.registros() ?? []), ...r.registros]);
+          this.hayMas.set(r.hayMas);
+          this.dias.set(r.diasDisponibles);
+        },
+        error: (e) => {
+          this.cargando.set(false);
+          this.error.set(mensajeDeError(e));
+        },
+      });
+  }
 }

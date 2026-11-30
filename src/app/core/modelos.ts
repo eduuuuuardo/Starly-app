@@ -3,7 +3,8 @@
  * Fechas: "2026-11-27" (solo fecha) o ISO 8601 con hora. Colores: "#RRGGBB".
  */
 
-export type Rol = 'CLIENTE' | 'EMPRESA' | 'ADMIN';
+/** EMPRESA = dueño del negocio; CAJERO = usuario de caja del negocio. */
+export type Rol = 'CLIENTE' | 'EMPRESA' | 'CAJERO' | 'ADMIN';
 export type TipoRecompensa = 'PRODUCTO_GRATIS' | 'DESCUENTO';
 export type EstadoSuscripcion = 'ACTIVA' | 'VENCIDA' | 'SUSPENDIDA';
 export type PlanId = 'BASICO' | 'PREMIUM';
@@ -18,6 +19,8 @@ export interface Usuario {
   rol: Rol;
   empresaId: number | null;
   codigo: string | null;
+  /** Nombre de usuario (cajeros). */
+  usuario?: string | null;
 }
 
 export interface RespuestaLogin {
@@ -82,6 +85,8 @@ export interface Movimiento {
   folio?: string | null;
   /** Total pagado (solo compras). */
   monto?: number | null;
+  /** Usuario de la caja que lo registró (dueño o cajero). */
+  registradoPor?: string | null;
   /** Folio de caja que se capturaba antes a mano (registros antiguos). */
   ticket?: string | null;
   fecha: string;
@@ -148,9 +153,44 @@ export interface CodigoCanjeCliente {
   expiraEn: string;
 }
 
+/** Dueño y cajeros del negocio (GET /empresa/usuarios). */
+export interface UsuarioEmpresa {
+  id: number;
+  nombre: string;
+  usuario: string | null;
+  email: string | null;
+  rol: 'EMPRESA' | 'CAJERO';
+  activo: boolean;
+}
+
+export interface ListaUsuariosEmpresa {
+  usuarios: UsuarioEmpresa[];
+  cajerosActivos: number;
+  limiteCajeros: number;
+  plan: string;
+}
+
+export interface RegistroBitacora {
+  id: number;
+  accion: string;
+  descripcion: string;
+  usuario: string;
+  usuarioId: number | null;
+  fecha: string;
+}
+
+export interface PaginaBitacora {
+  registros: RegistroBitacora[];
+  pagina: number;
+  hayMas: boolean;
+  diasDisponibles: number;
+}
+
 /** GET /empresa/corte: lo que pasó con los puntos en un día, para cuadrar la caja. */
 export interface CorteDia {
   fecha: string;
+  /** Si es el corte de un solo usuario (el cajero, o el que filtró el dueño). */
+  usuario: number | null;
   ventas: { cantidad: number; monto: number; puntos: number };
   /** Descuentos con puntos: dinero que se restó del cobro en caja. */
   descuentos: { cantidad: number; monto: number; puntos: number };
@@ -283,6 +323,10 @@ export const PLANES: {
   precioMensual: number;
   /** Recompensas activas a la vez; null = sin límite. */
   limiteRecompensas: number | null;
+  /** Cajeros activos además del dueño. */
+  limiteCajeros: number;
+  /** Días de bitácora que puede consultar el dueño. */
+  diasBitacora: number;
   esPremium: boolean;
   beneficios: string[];
 }[] = [
@@ -291,17 +335,30 @@ export const PLANES: {
     etiqueta: 'Básico',
     precioMensual: 499,
     limiteRecompensas: 3,
+    limiteCajeros: 2,
+    diasBitacora: 30,
     esPremium: false,
-    beneficios: ['Clientes ilimitados', 'Hasta 3 recompensas activas', 'Soporte técnico (respuesta en 48 h)'],
+    beneficios: [
+      'Clientes ilimitados',
+      'Dueño + 2 cajeros',
+      'Hasta 3 recompensas activas',
+      'Regla de puntos, descuentos, corte del día y tickets',
+      'Bitácora de los últimos 30 días',
+      'Soporte técnico (respuesta en 48 h)',
+    ],
   },
   {
     id: 'PREMIUM',
     etiqueta: 'Premium',
     precioMensual: 999,
     limiteRecompensas: null,
+    limiteCajeros: 10,
+    diasBitacora: 365,
     esPremium: true,
     beneficios: [
       'Clientes y recompensas ilimitados',
+      'Dueño + 10 cajeros',
+      'Bitácora de 12 meses',
       'Estadísticas avanzadas',
       'Exportar clientes a Excel',
       'Soporte técnico prioritario (mismo día)',

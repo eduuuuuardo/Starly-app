@@ -5,6 +5,9 @@ import {
   ClienteEmpresa,
   CodigoCanjeCliente,
   CorteDia,
+  ListaUsuariosEmpresa,
+  PaginaBitacora,
+  UsuarioEmpresa,
   ResumenCanje,
   Empresa,
   EmpresaAdmin,
@@ -153,9 +156,26 @@ export class ApiService {
   verificarCodigoEnCaja(codigo: string) {
     return this.http.post<ResumenCanje & { clienteId: number; cliente: string }>(`${this.url}/empresa/canjes/verificar`, { codigo });
   }
-  /** fecha = "YYYY-MM-DD" */
-  corte(fecha: string) {
-    return this.http.get<CorteDia>(`${this.url}/empresa/corte`, { params: { fecha } });
+  /** fecha = "YYYY-MM-DD"; usuario = id de un cajero (solo el dueño puede filtrar). */
+  corte(fecha: string, usuario?: number | null) {
+    const params: Record<string, string> = { fecha };
+    if (usuario) params['usuario'] = String(usuario);
+    return this.http.get<CorteDia>(`${this.url}/empresa/corte`, { params });
+  }
+  // ----- Usuarios del negocio y bitácora (solo dueño) -----
+  usuariosEmpresa() {
+    return this.http.get<ListaUsuariosEmpresa>(`${this.url}/empresa/usuarios`);
+  }
+  crearCajero(nombre: string, usuario: string, password: string) {
+    return this.http.post<UsuarioEmpresa>(`${this.url}/empresa/usuarios`, { nombre, usuario, password });
+  }
+  editarCajero(id: number, cambios: { nombre?: string; password?: string; activo?: boolean }) {
+    return this.http.put<UsuarioEmpresa>(`${this.url}/empresa/usuarios/${id}`, cambios);
+  }
+  /** Filtros vacíos se omiten. */
+  bitacora(filtros: { usuario?: string; accion?: string; desde?: string; pagina?: string }) {
+    const params = Object.fromEntries(Object.entries(filtros).filter(([, v]) => !!v)) as Record<string, string>;
+    return this.http.get<PaginaBitacora>(`${this.url}/empresa/bitacora`, { params });
   }
   /** La caja revisa qué autoriza el código que le dicta el cliente (no lo usa todavía). */
   verificarCanje(clienteId: number, codigo: string) {
