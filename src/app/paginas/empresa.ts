@@ -1,7 +1,8 @@
 /** Camino de la EMPRESA (EmpresaApp.kt, EmpresaPantallas.kt, EmpresaClientes.kt). */
-import { Component, Injectable, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, Injectable, Signal, computed, effect, inject, input, signal } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, forkJoin, map, of, startWith, switchMap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { mensajeDeError } from '../core/auth';
 import { formatearDinero, formatearTelefono, sinAcentos } from '../core/formato';
@@ -420,12 +421,12 @@ export class EmpresaVentas {
   private readonly empresaActual = inject(EmpresaActual);
   protected readonly codigo = signal('');
   protected readonly error = signal<string | null>(null);
-  /** Clientes del negocio; se cargan una vez al abrir la caja y se filtran aquí mientras se escribe. */
-  protected readonly clientes = signal<ClienteEmpresa[] | null>(null);
+  /** Coincidencias que devuelve el servidor mientras se escribe (null = buscando). */
+  protected readonly clientes = busquedaEnServidor(this.api, this.codigo, (e) => this.error.set(mensajeDeError(e)));
   private readonly todasLasCoincidencias = computed(() => {
     const texto = this.codigo().trim();
     const lista = this.clientes();
-    return lista && texto.length >= 2 ? buscarClientes(lista, texto) : [];
+    return lista && texto.length >= 2 ? ordenarCoincidencias(lista, texto) : [];
   });
   protected readonly coincidencias = computed(() => this.todasLasCoincidencias().slice(0, 6));
   protected readonly totalCoincidencias = computed(() => this.todasLasCoincidencias().length);
@@ -445,13 +446,6 @@ export class EmpresaVentas {
   constructor() {
     this.empresaActual.cargar();
     this.api.actividadEmpresa().subscribe({ next: (a) => this.actividad.set(a), error: () => this.actividad.set([]) });
-    this.api.clientesEmpresa().subscribe({
-      next: (c) => this.clientes.set(c),
-      error: (e) => {
-        this.clientes.set([]);
-        this.error.set(mensajeDeError(e));
-      },
-    });
   }
 
   /** Enter: abre la ficha si el texto es un código/correo/teléfono exacto o si hay una sola coincidencia. */
@@ -536,6 +530,45 @@ export function buscarClientes(clientes: ClienteEmpresa[], texto: string): Clien
     .filter((x) => x.p > 0)
     .sort((a, b) => b.p - a.p || a.c.nombre.localeCompare(b.c.nombre))
     .map((x) => x.c);
+}
+
+/**
+ * Resultados del servidor ya filtrados: los que también coinciden aquí van primero (exactos arriba); los demás
+ * (p. ej. coincidieron por teléfono, que al empleado le llega enmascarado) se quedan al final, sin descartarlos.
+ */
+export function ordenarCoincidencias(clientes: ClienteEmpresa[], texto: string): ClienteEmpresa[] {
+  const primero = buscarClientes(clientes, texto);
+  return [...primero, ...clientes.filter((c) => !primero.includes(c))];
+}
+
+/**
+ * Busca en el servidor 300 ms después de que se deja de escribir (2+ letras). Devuelve null mientras busca y
+ * [] si el texto es corto o hubo error. Llamar en el contexto de inyección (campo o constructor).
+ */
+function busquedaEnServidor(api: ApiService, texto: Signal<string>, alFallar: (e: unknown) => void): Signal<ClienteEmpresa[] | null> {
+  return toSignal(
+    toObservable(texto).pipe(
+      map((t) => t.trim()),
+      distinctUntilChanged(),
+      switchMap((q) =>
+        q.length < 2
+          ? of([] as ClienteEmpresa[])
+          : of(q).pipe(
+              debounceTime(300),
+              switchMap((x) =>
+                api.buscarClientesEmpresa(x).pipe(
+                  catchError((e) => {
+                    alFallar(e);
+                    return of([] as ClienteEmpresa[]);
+                  }),
+                ),
+              ),
+              startWith(null),
+            ),
+      ),
+    ),
+    { initialValue: [] as ClienteEmpresa[] },
+  );
 }
 
 /** "tl-0001", "TL0001", "0001" o "1" -> "TL-0001" (formato de User::codigo en el backend). */
@@ -899,10 +932,15 @@ export class EmpresaClientes {
   protected readonly error = signal<string | null>(null);
   protected readonly busqueda = signal('');
   protected readonly tel = formatearTelefono;
+  /** Con texto (2+ letras) se busca en el servidor: así funciona también por teléfono para los empleados. */
+  private readonly resultados = busquedaEnServidor(this.api, this.busqueda, (e) => this.error.set(mensajeDeError(e)));
   protected readonly filtrados = computed(() => {
     const lista = this.clientes();
     const q = this.busqueda().trim();
-    return lista && q ? buscarClientes(lista, q) : lista;
+    if (!lista || !q) return lista;
+    if (q.length < 2) return buscarClientes(lista, q);
+    const r = this.resultados();
+    return r ? ordenarCoincidencias(r, q) : null;
   });
 
   constructor() {

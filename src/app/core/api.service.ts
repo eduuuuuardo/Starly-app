@@ -144,6 +144,13 @@ export class ApiService {
   clientesEmpresa() {
     return this.http.get<ClienteEmpresa[]>(`${this.url}/empresa/clientes`);
   }
+  /**
+   * Búsqueda en el servidor (nombre, código, correo o 3+ dígitos del teléfono; máx. 20). Los empleados sin
+   * EXPORTAR_CLIENTES reciben los teléfonos enmascarados, así que buscar por teléfono solo funciona aquí.
+   */
+  buscarClientesEmpresa(q: string) {
+    return this.http.get<ClienteEmpresa[]>(`${this.url}/empresa/clientes`, { params: { q } });
+  }
   registrarCliente(nombre: string, telefono: string) {
     return this.http.post<ResultadoRegistro>(`${this.url}/empresa/clientes`, { nombre, telefono });
   }
