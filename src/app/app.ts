@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { ToastService } from './core/toast.service';
 import { InactividadService } from './core/inactividad.service';
+import { AtrasService } from './core/atras.service';
 
 /** Punto de entrada de la interfaz (StarlyApp.kt): ancho máximo de 600px y snackbar global. */
 @Component({
@@ -22,5 +23,6 @@ export class App {
 
   constructor() {
     inject(InactividadService).iniciar();
+    inject(AtrasService).iniciar();
   }
 }

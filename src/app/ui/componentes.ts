@@ -2,7 +2,7 @@
  * Componentes visuales compartidos: réplica de ui/componentes/Componentes.kt del proyecto Kotlin.
  * Los estilos viven en src/styles.scss.
  */
-import { Location } from '@angular/common';
+import { AtrasService } from '../core/atras.service';
 import {
   Component,
   ElementRef,
@@ -17,7 +17,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive } from '@angular/router';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 import QRCode from 'qrcode';
 import { formatearDinero, formatearFecha, formatearFechaHora, formatearPuntos } from '../core/formato';
 import { Movimiento, TipoRecompensa, Vencimiento, Permiso } from '../core/modelos';
@@ -368,15 +368,9 @@ export class Switch {
   </button>`,
 })
 export class BotonVolver {
-  private readonly location = inject(Location);
-  private readonly router = inject(Router);
+  private readonly atras = inject(AtrasService);
   protected volver() {
-    // Si se llegó directo a esta pantalla (sin historial), "atrás" sacaría de la app: subir un nivel.
-    if ((history.state?.navigationId ?? 1) > 1) {
-      this.location.back();
-    } else {
-      this.router.navigateByUrl(this.router.url.split('?')[0].replace(/\/[^/]+$/, '') || '/');
-    }
+    this.atras.volver();
   }
 }
 

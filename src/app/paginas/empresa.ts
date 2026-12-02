@@ -781,13 +781,15 @@ export class EmpresaRecompensaForm {
   protected readonly error = signal<string | null>(null);
   protected readonly guardando = signal(false);
   protected readonly tipos = TIPOS_RECOMPENSA;
-  protected readonly regla = inject(EmpresaActual).regla;
+  // inject() solo se puede usar al crear el componente (no en ngOnInit: ahí truena y la pantalla queda en negro)
+  private readonly empresaActual = inject(EmpresaActual);
+  protected readonly regla = this.empresaActual.regla;
   protected readonly textoRegla = textoRegla;
   protected readonly gastoNecesario = computed(() => gastoParaPuntos(Number(this.puntos()) || 0, this.regla()));
   protected readonly sugerido50 = computed(() => Math.max(1, Math.round((50 * 10 * this.regla().puntos) / this.regla().monto)));
 
   ngOnInit() {
-    inject(EmpresaActual).cargar();
+    this.empresaActual.cargar();
     if (this.esNueva()) {
       this.listo.set(true);
       return;
