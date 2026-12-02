@@ -12,4 +12,6 @@ export const environment = {
   // Minutos sin tocar la app tras los que se cierra la sesión del negocio y del admin (los clientes no).
   // Debe coincidir con `minutos_inactividad` de config/starly.php en el backend.
   minutosInactividad: 15,
+  // Actualizaciones a distancia (ActualizacionService): version.json que publica scripts/publicar-web.sh.
+  urlActualizaciones: 'http://77.216.139.110:8080/app/version.json',
 };

@@ -11,6 +11,20 @@ const config: CapacitorConfig = {
     androidScheme: 'http',
     cleartext: true,
   },
+  plugins: {
+    // Actualizaciones a distancia en modo manual (las decide ActualizacionService con version.json de nuestro
+    // servidor). Sin nube de Capgo: autoUpdate apagado y sin estadísticas (por defecto las manda a plugin.capgo.app).
+    CapacitorUpdater: {
+      autoUpdate: false,
+      statsUrl: '',
+      appReadyTimeout: 10000,
+      // Al instalar una APK nueva se borran las versiones descargadas y se usa la que trae la APK
+      resetWhenUpdate: true,
+      // PENDIENTE: el servidor todavía no tiene HTTPS. En HTTP alguien en la misma red podría cambiar la
+      // actualización por otra (igual que hoy puede leer la API). Con dominio + HTTPS: quitar esta línea.
+      httpsOnly: false,
+    },
+  },
 };
 
 export default config;

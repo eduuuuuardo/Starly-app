@@ -7,6 +7,7 @@ import { environment } from '../../environments/environment';
 import { ApiService } from '../core/api.service';
 import { mensajeDeError } from '../core/auth';
 import { Notificacion, RespuestaLogin } from '../core/modelos';
+import { VERSION_WEB } from '../core/version';
 import { SesionService } from '../core/sesion.service';
 import { ToastService } from '../core/toast.service';
 import {
@@ -535,11 +536,14 @@ export class NotificacionesPagina {
         <button type="button" class="boton contorno coral-borde" style="width:100%;height:52px" (click)="cerrarSesion()">
           <st-icono nombre="salir" /> Cerrar sesión
         </button>
+        <p class="body-small secundario centrado" style="margin-top:12px">Versión {{ version }}</p>
       </div>
     </div>
   `,
 })
 export class Perfil {
+  /** Para saber qué versión tiene cada celular (cambia con las actualizaciones a distancia). */
+  protected readonly version = VERSION_WEB === '0' ? 'de desarrollo' : VERSION_WEB;
   readonly nombre = input.required<string>();
   readonly email = input<string | null>(null);
   readonly etiqueta = input.required<string>();
