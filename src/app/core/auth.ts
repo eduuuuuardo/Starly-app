@@ -7,7 +7,7 @@ import { SesionService } from './sesion.service';
 import { ToastService } from './toast.service';
 
 /** Errores con los que la sesión ya no sirve: se cierra y se vuelve al login. */
-const CODIGOS_SIN_SESION = ['NO_AUTENTICADO', 'SUSCRIPCION_VENCIDA', 'EMPRESA_SUSPENDIDA'];
+const CODIGOS_SIN_SESION = ['NO_AUTENTICADO', 'SESION_INACTIVA', 'SUSCRIPCION_VENCIDA', 'EMPRESA_SUSPENDIDA'];
 
 /**
  * Agrega "Authorization: Bearer <token>" a cada petición de la API

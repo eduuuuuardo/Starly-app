@@ -32,6 +32,8 @@ export class SesionService {
   }
 
   iniciar(token: string, usuario: Usuario) {
+    // El conteo de inactividad (InactividadService) empieza de cero con cada sesión
+    localStorage.setItem('starly.ultimaActividad', String(Date.now()));
     localStorage.setItem(CLAVE_TOKEN, token);
     localStorage.setItem(CLAVE_USUARIO, JSON.stringify(usuario));
     this._usuario.set(usuario);

@@ -8,4 +8,7 @@ export const environment = {
   apiUrl: '/api',
   // Atajos de «Cuentas de prueba» en el login. Ponerlo en false antes de publicar la app.
   cuentasPrueba: true,
+  // Minutos sin tocar la app tras los que se cierra la sesión del negocio y del admin (los clientes no).
+  // Debe coincidir con `minutos_inactividad` de config/starly.php en el backend.
+  minutosInactividad: 15,
 };
