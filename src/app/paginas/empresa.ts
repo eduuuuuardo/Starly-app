@@ -18,7 +18,6 @@ import {
   EstadisticasEmpresa,
   MESES_VIGENCIA_PUNTOS,
   MONTO_MAXIMO_COMPRA,
-  PLANES,
   REGLA_PREDETERMINADA,
   ReglaPuntos,
   gastoParaPuntos,
@@ -1530,28 +1529,10 @@ export class EmpresaClienteDetalle {
 
 @Component({
   selector: 'st-empresa-perfil',
-  imports: [Perfil, DineroPipe, RouterLink],
+  imports: [Perfil, RouterLink],
   template: `
     <st-perfil [nombre]="esDueno ? (empresa()?.nombre ?? u.nombre) : u.nombre" [email]="u.email" [etiqueta]="etiqueta()" [datos]="datos()">
-      @if (esDueno) {
-        <h2 class="titulo-seccion">Planes</h2>
-        <div class="col gap-12 px-20">
-          @for (p of planes; track p.id) {
-            <div class="tarjeta r20 p16" [style.border]="p.etiqueta === empresa()?.plan ? '2px solid var(--primary)' : 'none'">
-              <div class="fila" style="justify-content:space-between">
-                <p class="title-medium">{{ p.etiqueta }}{{ p.etiqueta === empresa()?.plan ? ' · tu plan' : '' }}</p>
-                <p class="title-medium primario">{{ p.precioMensual | dinero }}<span class="body-small secundario">/mes + IVA</span></p>
-              </div>
-              <ul class="body-small secundario" style="margin:8px 0 0;padding-left:18px;display:grid;gap:2px">
-                @for (b of p.beneficios; track b) {
-                  <li>{{ b }}</li>
-                }
-              </ul>
-            </div>
-          }
-          <p class="body-small secundario">Pago anual: 2 meses gratis. Para cambiar de plan, contacta a Starly.</p>
-        </div>
-      } @else {
+      @if (!esDueno) {
         <h2 class="titulo-seccion">Lo que puedes hacer</h2>
         <div class="col gap-8 px-20">
           <p class="body-medium">✓ Buscar clientes y ver tu corte del día</p>
@@ -1579,7 +1560,6 @@ export class EmpresaPerfil {
   protected readonly esDueno = this.u.rol === 'EMPRESA';
   /** Permisos extra del cajero, con acceso directo a su pantalla. */
   protected readonly misPermisos = (this.u.permisos ?? []).map((id) => ({ id, ...TEXTO_PERMISOS[id] }));
-  protected readonly planes = PLANES;
   protected readonly etiqueta = computed(() =>
     this.esDueno ? `Empresa · Plan ${this.empresa()?.plan ?? ''}` : `Cajero · ${this.empresa()?.nombre ?? ''}`,
   );
