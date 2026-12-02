@@ -518,7 +518,7 @@ export class NotificacionesPagina {
       <h2 class="titulo-seccion">Datos de la cuenta</h2>
       <div class="px-20">
         <div class="tarjeta r20">
-          @for (d of datos(); track d[0]; let ultimo = $last) {
+          @for (d of filas(); track d[0]; let ultimo = $last) {
             <div class="fila gap-12" style="padding:16px">
               <span class="body-medium secundario crece">{{ d[0] }}</span>
               <span class="body-medium" style="font-weight:600;text-align:right;overflow-wrap:anywhere">{{ d[1] }}</span>
@@ -536,14 +536,16 @@ export class NotificacionesPagina {
         <button type="button" class="boton contorno coral-borde" style="width:100%;height:52px" (click)="cerrarSesion()">
           <st-icono nombre="salir" /> Cerrar sesión
         </button>
-        <p class="body-small secundario centrado" style="margin-top:12px">Versión {{ version }}</p>
       </div>
     </div>
   `,
 })
 export class Perfil {
-  /** Para saber qué versión tiene cada celular (cambia con las actualizaciones a distancia). */
-  protected readonly version = VERSION_WEB === '0' ? 'de desarrollo' : VERSION_WEB;
+  /** Datos de la cuenta + versión de la app, para saber qué versión tiene cada celular (cambia con las actualizaciones a distancia). */
+  protected readonly filas = computed<[string, string][]>(() => [
+    ...this.datos(),
+    ['Versión de la app', VERSION_WEB === '0' ? 'De desarrollo' : VERSION_WEB],
+  ]);
   readonly nombre = input.required<string>();
   readonly email = input<string | null>(null);
   readonly etiqueta = input.required<string>();
